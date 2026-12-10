@@ -116,7 +116,9 @@ class TopologicalSorter:
             ordered = set(item for item, dep in data.items() if not dep)
             if not ordered:
                 break
-            r.extend(ordered)
+            # Sorted, so the generated code does not depend on the
+            # interpreter's string hash seed (reproducible builds).
+            r.extend(sorted(ordered))
             data = {item: (dep - ordered)
                     for item, dep in data.items()
                         if item not in ordered}
