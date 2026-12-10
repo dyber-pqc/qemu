@@ -192,30 +192,67 @@ offering X25519MLKEM768 is accepted and reported as `X25519-MLKEM768`.
 Still open: the TLS protocol version and cipher next to the group, and
 the group per multifd channel.
 
-### 3. Hardened default profile and reproducible builds
+### 3. Hardened build profile and reproducible release package (done)
 
-**Effort:** small. **Risk:** low. **Upstreamable:** no (QuantaVirt policy).
+**Upstreamable:** no (QuantaVirt policy).
 
-Upstream already has every mechanism: `-sandbox` (seccomp), configure
-switches to drop subsystems, `SOURCE_DATE_EPOCH` friendliness. What is
-missing is a fixed QuantaVirt policy:
+Upstream has every mechanism (`-sandbox`, configure switches,
+`SOURCE_DATE_EPOCH`) but no fixed policy, and a distro QEMU is built for
+everyone: dozens of disk formats, network backends and displays the agent
+never uses, and on Ubuntu 24.04 a GnuTLS without ML-KEM. This fork ships
+one configuration.
 
-* Build profile: the CI configuration (two system targets, seccomp,
-  GnuTLS-only crypto, VNC as the only display, no audio, no USB
-  passthrough, no docs) becomes `configs/quantavirt/` plus a packaging
-  script producing a relocatable tree, e.g. `/opt/quantavirt/qemu`.
-* Runtime: the agent always passes
-  `-sandbox on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny`
-  and `-nodefaults`. This needs no QEMU change.
-* Reproducibility: a CI job builds twice in different directories with
-  `SOURCE_DATE_EPOCH` set and compares the binaries; the release job
-  publishes the build manifest and checksums. Debian already builds QEMU
-  reproducibly, so this is mostly pinning the toolchain (container image
-  by digest) and the GnuTLS/leancrypto/nettle versions.
+* **Profile:** `configs/quantavirt/profile.sh` is the single description,
+  read by CI, the package build and the release workflow. It configures
+  `--without-default-features` and turns on only what the agent uses:
+  q35/virt with KVM (TCG for tests), qcow2/raw on files, Ceph RBD, CD-ROM
+  images, user-mode networking with `hostfwd` (slirp), VNC, QMP, the NBD
+  server for backup exports, `qemu-img`/`qemu-io`/`qemu-nbd`, zstd, and
+  seccomp. Everything else is not compiled: vmdk, vdi, vhdx, vpc, vvfat,
+  dmg, cloop, bochs, qed, parallels and qcow1; curl, ssh, iSCSI, NFS and
+  Gluster backends; vhost-user and vhost-vdpa; l2tpv3, vde, netmap and
+  passt; io_uring; audio; USB passthrough; smartcards; every display other
+  than VNC; the guest agent; TPM; 9p; plugins. Extra hardening flags:
+  `-fstack-clash-protection -fcf-protection=full`, non-executable stack,
+  on top of QEMU's PIE, full RELRO, stack protector and FORTIFY.
+  The upstream-default CI build had no slirp at all, so the agent's
+  `-netdev user,...,hostfwd=...` would not have started there.
+* **Package:** `scripts/quantavirt/build-package.sh` builds nettle,
+  leancrypto and GnuTLS (versions and source SHA-256 pinned in the
+  profile, a mismatching tarball is refused) and QEMU into
+  `/opt/quantavirt/qemu`, keeps only `qemu-system-x86_64`,
+  `qemu-system-aarch64`, `qemu-img`, `qemu-io`, `qemu-nbd` and
+  `qemu-storage-daemon` (no `qemu-bridge-helper`, `qemu-pr-helper`), makes
+  the tree relocatable (`$ORIGIN` runpaths; QEMU finds its firmware
+  relative to the binary) and writes `share/quantavirt/BUILD-MANIFEST`
+  (commit, source date, build image digest, apt snapshot, compiler,
+  configure options, bundled sources, runtime and build package versions)
+  and `SHA256SUMS` for every file.
+* **Reproducible:** release builds run in `ubuntu:24.04` pinned by digest,
+  install from a fixed Ubuntu archive snapshot, use the commit time as
+  `SOURCE_DATE_EPOCH`, carry no debug information (it records the build
+  directory) and map source paths away. The tarball is sorted with fixed
+  owner, mode and time, and compressed single-threaded.
+* **Runtime:** the agent's `-sandbox
+  on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny`
+  needs no QEMU change; the smoke test runs exactly that.
 
-*Test:* the double-build comparison job; a qtest-style smoke test that
-runs the agent's exact command line with `-sandbox` and boots to the
-firmware.
+*Tests:* `.github/workflows/quantavirt-package.yml` builds the package
+twice, from different source directories with different parallelism, and
+requires byte-identical tarballs (on a mismatch it prints the differing
+files and a diffoscope report). `tests/quantavirt/smoke-package.py`
+unpacks the package into an unusual directory in a clean container that
+has only the profile's runtime packages, and checks: all libraries resolve
+and GnuTLS comes from the package; PIE, BIND_NOW, RELRO, non-executable
+stack, stack protector, FORTIFY and `$ORIGIN` runpaths on every ELF file,
+and no build paths inside; the feature set (what is needed is present,
+what is removed is absent); the agent's own x86_64 command line under
+`-sandbox` boots SeaBIOS to the boot menu, listens on the `hostfwd` port,
+has the seccomp filter and no_new_privs in force, reports post-quantum
+TLS through `query-tls-capabilities`, and cannot spawn a program (an
+`exec:` migration never runs its command); and the aarch64 `virt` machine
+runs under the same sandbox. Pushing a `quantavirt-v*` tag publishes the
+tarball, checksums and manifest as a GitHub release.
 
 ### 4. Verified boot images: fd-passing for `-kernel`/`-initrd`/firmware
 
@@ -327,11 +364,18 @@ test with the same vectors on the host.
 
 ## How the QuantaVirt agent should use this build
 
-* Prefer this QEMU: look for `qemu-system-x86_64` under the QuantaVirt
-  install prefix (for example `/opt/quantavirt/qemu/bin`) or a configured
-  path before falling back to `PATH`, and probe it with
-  `qemu-system-x86_64 -object tls-creds-x509,help`. The property
-  `require-pq-kex` is listed only by this build.
+* Install: unpack the release tarball anywhere (for example as
+  `/opt/quantavirt/qemu`); on Ubuntu 24.04 install the runtime packages
+  listed in its `share/quantavirt/BUILD-MANIFEST`. Nothing else, GnuTLS
+  included, comes from the host.
+* Prefer this QEMU: look for `qemu-system-x86_64` (and `qemu-img`) under
+  the QuantaVirt install prefix or a configured path before falling back
+  to `PATH`, and probe it with `qemu-system-x86_64 -object
+  tls-creds-x509,help`. The property `require-pq-kex` is listed only by
+  this build; `query-tls-capabilities` then says whether post-quantum TLS
+  is usable.
+* UEFI: the package ships `share/qemu/edk2-x86_64-code.fd`; the agent can
+  use it instead of searching `/usr/share/OVMF`.
 * VNC: today the agent starts `-vnc :N` without TLS. With this build it
   should create `tls-creds-x509,...,require-pq-kex=on` and start
   `-vnc :N,tls-creds=...` (VeNCrypt X509) for QuantaVNC viewers.
@@ -342,11 +386,17 @@ test with the same vectors on the host.
 
 ## CI
 
-`.github/workflows/quantavirt-ci.yml` builds the hardened configuration on
-ubuntu-24.04 twice: against the distro GnuTLS 3.8.3, and against GnuTLS
-3.8.14 + leancrypto 1.9.1 built from source and cached. Each build runs
-`make check-unit`, the PQ TLS unit test in verbose mode, the migration TLS
-qtests (`--full`, TLS paths only), and, for the PQ build, the end-to-end
-chardev check. Actions are pinned by commit SHA. Upstream's
-`repo-lockdown` workflow, which closes every pull request with a "this is
-a read-only mirror" comment, is removed on this branch.
+`.github/workflows/quantavirt-ci.yml` builds the profile
+(`configs/quantavirt/profile.sh`) on ubuntu-24.04 twice: against the
+distro GnuTLS 3.8.3, and against GnuTLS 3.8.14 + leancrypto 1.9.1 built
+from source and cached. Each build runs `make check-unit`, the PQ TLS unit
+test in verbose mode, the migration TLS qtests (`--full`, TLS paths only),
+and, for the PQ build, the end-to-end chardev check. Actions are pinned by
+commit SHA. Upstream's `repo-lockdown` workflow, which closes every pull
+request with a "this is a read-only mirror" comment, is removed on this
+branch.
+
+`.github/workflows/quantavirt-package.yml` builds the release package
+twice in the pinned container, requires the two builds to be identical,
+smoke-tests the package in a clean container, and on a `quantavirt-v*` tag
+publishes it as a GitHub release (roadmap item 3).
