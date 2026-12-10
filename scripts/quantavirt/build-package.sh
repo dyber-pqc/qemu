@@ -26,6 +26,8 @@ export JOBS=${JOBS:-$(nproc)}
 SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git -C "$src" log -1 --format=%ct)}
 export SOURCE_DATE_EPOCH
 export LC_ALL=C.UTF-8 TZ=UTC
+# Code generators written in Python must not depend on the string hash seed.
+export PYTHONHASHSEED=0
 umask 022
 
 prefix=$QUANTAVIRT_PREFIX

@@ -49,7 +49,7 @@ export LDFLAGS="${LDFLAGS:-} -Wl,-rpath,$prefix/lib"
  ./configure --prefix="$prefix" --libdir="$prefix/lib" \
      --with-leancrypto --without-p11-kit --without-tpm --without-tpm2 \
      --without-brotli --disable-doc --disable-tests --disable-guile \
-     --without-idn --with-included-unistring --disable-static &&
+     --without-idn --with-included-unistring --disable-static --disable-cxx &&
  make -j"$jobs" && make install)
 
 "$prefix/bin/gnutls-cli" --version | head -1
