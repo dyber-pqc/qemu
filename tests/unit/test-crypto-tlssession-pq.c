@@ -209,6 +209,7 @@ static void test_pq_session(const void *opaque)
     g_autofree char *mixed_prio = NULL;
     const char *client_prio = data->client_prio;
     int channel[2];
+    Error *err = NULL;
     bool ok;
 
     if ((data->server_require || data->client_require ||
@@ -243,7 +244,24 @@ static void test_pq_session(const void *opaque)
                                          &error_abort);
     clientSess = qcrypto_tls_session_new(
         clientCreds, data->type == CREDS_X509 ? "qemu.org" : NULL, NULL,
-        QCRYPTO_TLS_CREDS_ENDPOINT_CLIENT, &error_abort);
+        QCRYPTO_TLS_CREDS_ENDPOINT_CLIENT,
+        data->need_group ? &err : &error_abort);
+    if (!clientSess) {
+        /*
+         * GnuTLS 3.8.14 lists pure ML-KEM groups but refuses a priority
+         * string offering only them, so such a peer cannot even be
+         * built.  Nothing to test then.
+         */
+        g_test_message("client session: %s", error_get_pretty(err));
+        g_test_skip("GnuTLS cannot build a peer offering only that group");
+        error_free(err);
+        qcrypto_tls_session_free(serverSess);
+        object_unparent(OBJECT(serverCreds));
+        object_unparent(OBJECT(clientCreds));
+        close(channel[0]);
+        close(channel[1]);
+        return;
+    }
 
     qcrypto_tls_session_set_callbacks(serverSess, testWrite, testRead,
                                       &channel[0]);
