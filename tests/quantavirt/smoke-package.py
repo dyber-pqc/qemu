@@ -110,7 +110,9 @@ def check_libraries(tree):
         if prog.startswith('qemu-system'):
             # The path may contain spaces (the test unpacks into one).
             m = re.search(r'libgnutls\.so\S* => (.+?) \(0x', out)
-            check(m and m.group(1).startswith(tree + '/lib/'),
+            # ldd reports it through the runpath: .../bin/../lib/...
+            check(m and os.path.realpath(m.group(1)).startswith(
+                      os.path.realpath(tree) + '/lib/'),
                   f'{prog}: GnuTLS comes from the package '
                   f'({m.group(1) if m else "not linked"})')
 
@@ -165,11 +167,14 @@ def check_features(tree):
               f'netdev {gone} is not built')
     # -netdev help lists vhost-user on every POSIX host, built or not:
     # ask for one and look for QEMU's "not compiled in" error instead.
+    # (A null chardev parses and never blocks; a built vhost-user would
+    # reject it as "not a unix socket".)
     out = run(qemu, '-M', 'none', '-display', 'none',
-              '-chardev', 'socket,id=c0,path=/nonexistent/vhost.sock',
-              '-netdev', 'vhost-user,id=n0,chardev=c0')
-    check('not compiled into this binary' in out.stdout + out.stderr,
-          'netdev vhost-user is not built')
+              '-chardev', 'null,id=c0',
+              '-netdev', 'vhost-user,id=n0,chardev=c0', timeout=60)
+    msg = (out.stdout + out.stderr).strip()
+    check('not compiled into this binary' in msg,
+          f'netdev vhost-user is not built ({msg[:120]})')
 
     accels = run(qemu, '-accel', 'help').stdout
     check('kvm' in accels and 'tcg' in accels, 'KVM and TCG accelerators')
@@ -189,9 +194,9 @@ def check_features(tree):
         check(f'"{need}"' in devices, f'device {need} is built')
 
     help_text = run(f'{tree}/bin/qemu-img', '--help').stdout
-    # "Supported image formats:", then the names on the following
-    # lines, up to a blank line.
-    m = re.search(r'Supported (?:image )?formats:(.*?)(?:\n\s*\n|\Z)',
+    # "Supported image formats:", a blank line, then the names on the
+    # following lines, up to the next blank line.
+    m = re.search(r'Supported (?:image )?formats:\s*(.*?)(?:\n\s*\n|\Z)',
                   help_text, re.S)
     formats = set(m.group(1).split()) if m else set()
     print(f'      qemu-img formats: {" ".join(sorted(formats))}')
