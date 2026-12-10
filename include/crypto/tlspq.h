@@ -22,8 +22,9 @@
  * @name: a GnuTLS group name, as returned by gnutls_group_get_name(),
  *        or NULL
  *
- * Returns: true if @name is a post-quantum hybrid (ML-KEM based)
- * key exchange group.
+ * Returns: true if @name is a post-quantum hybrid key exchange group,
+ * that is a classical (EC)DH group combined with ML-KEM such as
+ * "X25519-MLKEM768".  Pure ML-KEM groups ("MLKEM768") return false.
  */
 bool qcrypto_tls_pq_kex_is_hybrid_group(const char *name);
 

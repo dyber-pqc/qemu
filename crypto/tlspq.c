@@ -27,15 +27,24 @@ static const char *const qcrypto_tls_pq_kex_preferred[] = {
     NULL,
 };
 
+/*
+ * A hybrid group pairs a classical (EC)DH group with ML-KEM, and GnuTLS
+ * names it "<classical>-MLKEM<n>".  GnuTLS 3.8.10+ also offers pure
+ * ML-KEM groups ("MLKEM768", "MLKEM1024"); those are deliberately not
+ * accepted, so the session keeps classical security even if ML-KEM or
+ * its implementation turns out to be broken.
+ */
 bool qcrypto_tls_pq_kex_is_hybrid_group(const char *name)
 {
     g_autofree char *upper = NULL;
+    const char *kem;
 
     if (!name) {
         return false;
     }
     upper = g_ascii_strup(name, -1);
-    return strstr(upper, "MLKEM") != NULL;
+    kem = strstr(upper, "-MLKEM");
+    return kem != NULL && kem != upper;
 }
 
 #ifdef CONFIG_GNUTLS

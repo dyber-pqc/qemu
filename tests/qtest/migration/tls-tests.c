@@ -713,7 +713,9 @@ static bool tls_pq_kex_available(void)
 
     for (i = 0; groups && groups[i]; i++) {
         const char *name = gnutls_group_get_name(groups[i]);
-        if (name && strstr(name, "MLKEM")) {
+        const char *kem = name ? strstr(name, "-MLKEM") : NULL;
+
+        if (kem && kem != name) {
             return true;
         }
     }
