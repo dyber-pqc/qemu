@@ -483,6 +483,28 @@ static bool machine_get_suppress_vmdesc(Object *obj, Error **errp)
     return ms->suppress_vmdesc;
 }
 
+static void machine_set_sealed_boot_images(Object *obj, bool value,
+                                           Error **errp)
+{
+    MachineState *ms = MACHINE(obj);
+
+#ifndef F_GET_SEALS
+    if (value) {
+        error_setg(errp, "sealed-boot-images needs sealed memfds, which "
+                   "this host does not support");
+        return;
+    }
+#endif
+    ms->sealed_boot_images = value;
+}
+
+static bool machine_get_sealed_boot_images(Object *obj, Error **errp)
+{
+    MachineState *ms = MACHINE(obj);
+
+    return ms->sealed_boot_images;
+}
+
 static char *machine_get_memory_encryption(Object *obj, Error **errp)
 {
     MachineState *ms = MACHINE(obj);
@@ -1180,6 +1202,13 @@ static void machine_class_init(ObjectClass *oc, const void *data)
         machine_get_suppress_vmdesc, machine_set_suppress_vmdesc);
     object_class_property_set_description(oc, "suppress-vmdesc",
         "Set on to disable self-describing migration");
+
+    object_class_property_add_bool(oc, "sealed-boot-images",
+        machine_get_sealed_boot_images, machine_set_sealed_boot_images);
+    object_class_property_set_description(oc, "sealed-boot-images",
+        "Set on to load kernel, initrd, device tree and firmware images "
+        "only from sealed memfds passed with -add-fd, or from QEMU's own "
+        "firmware directories");
 
     object_class_property_add_link(oc, "confidential-guest-support",
                                    TYPE_CONFIDENTIAL_GUEST_SUPPORT,

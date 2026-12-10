@@ -42,6 +42,7 @@
 #include "qapi/error.h"
 #include "hw/acpi/aml-build.h"
 #include "hw/core/loader.h"
+#include "hw/core/boot-image.h"
 
 #define FW_CFG_FILE_SLOTS_DFLT 0x20
 
@@ -1127,7 +1128,7 @@ void load_image_to_fw_cfg(FWCfgState *fw_cfg, uint16_t size_key,
         gchar *contents;
         gsize length;
 
-        if (!g_file_get_contents(image_name, &contents, &length, NULL)) {
+        if (!boot_image_get_contents(image_name, &contents, &length, NULL)) {
             error_report("failed to load \"%s\"", image_name);
             exit(1);
         }
@@ -1144,16 +1145,15 @@ void load_image_to_fw_cfg_file(FWCfgState *fw_cfg,
                                const char *image_name)
 {
     GMappedFile *mapped_file;
-    GError *gerr = NULL;
+    Error *err = NULL;
 
     if (image_name == NULL) {
         return;
     }
 
-    mapped_file = g_mapped_file_new(image_name, false, &gerr);
+    mapped_file = boot_image_map(image_name, &err);
     if (!mapped_file) {
-        error_report("qemu: error reading %s: %s",
-                     image_name, gerr->message);
+        error_reportf_err(err, "qemu: error reading %s: ", image_name);
         exit(1);
     }
     fw_cfg_add_file(fw_cfg, fw_cfg_name,

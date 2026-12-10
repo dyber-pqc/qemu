@@ -59,6 +59,7 @@
 #include "system/system.h"
 #include "uboot_image.h"
 #include "hw/core/loader.h"
+#include "hw/core/boot-image.h"
 #include "hw/nvram/fw_cfg.h"
 #include "system/memory.h"
 #include "hw/core/boards.h"
@@ -91,11 +92,11 @@ int64_t get_image_size(const char *filename, Error **errp)
 
     if (size < 0) {
         error_setg_errno(errp, errno, "lseek failure: %s", filename);
-        close(fd);
+        qemu_close(fd);
         return -1;
     }
 
-    close(fd);
+    qemu_close(fd);
     return size;
 }
 
@@ -105,7 +106,7 @@ ssize_t load_image_size(const char *filename, void *addr, size_t size)
     int fd;
     ssize_t actsize, l = 0;
 
-    fd = open(filename, O_RDONLY | O_BINARY);
+    fd = boot_image_open(filename, NULL);
     if (fd < 0) {
         return -1;
     }
@@ -114,7 +115,7 @@ ssize_t load_image_size(const char *filename, void *addr, size_t size)
         l += actsize;
     }
 
-    close(fd);
+    qemu_close(fd);
 
     return actsize < 0 ? -1 : l;
 }
@@ -267,7 +268,7 @@ ssize_t load_aout(const char *filename, hwaddr addr, int max_sz,
     struct exec e;
     uint32_t magic;
 
-    fd = open(filename, O_RDONLY | O_BINARY);
+    fd = boot_image_open(filename, NULL);
     if (fd < 0)
         return -1;
 
@@ -307,10 +308,10 @@ ssize_t load_aout(const char *filename, hwaddr addr, int max_sz,
     default:
         goto fail;
     }
-    close(fd);
+    qemu_close(fd);
     return size;
  fail:
-    close(fd);
+    qemu_close(fd);
     return -1;
 }
 
@@ -394,9 +395,8 @@ bool load_elf_hdr(const char *filename, void *hdr, bool *is64, Error **errp)
     }
     e_ident = hdr;
 
-    fd = open(filename, O_RDONLY | O_BINARY);
+    fd = boot_image_open(filename, errp);
     if (fd < 0) {
-        error_setg_file_open(errp, errno, filename);
         return false;
     }
     if (read(fd, hdr, EI_NIDENT) != EI_NIDENT) {
@@ -435,7 +435,7 @@ bool load_elf_hdr(const char *filename, void *hdr, bool *is64, Error **errp)
     ok = true;
 
 fail:
-    close(fd);
+    qemu_close(fd);
     return ok;
 }
 
@@ -483,7 +483,7 @@ ssize_t load_elf_ram_sym(const char *filename,
     ssize_t ret = ELF_LOAD_FAILED;
     uint8_t e_ident[EI_NIDENT];
 
-    fd = open(filename, O_RDONLY | O_BINARY);
+    fd = boot_image_open(filename, NULL);
     if (fd < 0) {
         perror(filename);
         return -1;
@@ -523,7 +523,7 @@ ssize_t load_elf_ram_sym(const char *filename,
     }
 
  fail:
-    close(fd);
+    qemu_close(fd);
     return ret;
 }
 
@@ -652,7 +652,7 @@ static ssize_t load_uboot_image(const char *filename, hwaddr *ep,
     int ret = -1;
     int do_uncompress = 0;
 
-    fd = open(filename, O_RDONLY | O_BINARY);
+    fd = boot_image_open(filename, NULL);
     if (fd < 0)
         return -1;
 
@@ -777,7 +777,7 @@ static ssize_t load_uboot_image(const char *filename, hwaddr *ep,
 
 out:
     g_free(data);
-    close(fd);
+    qemu_close(fd);
     return ret;
 }
 
@@ -822,8 +822,8 @@ ssize_t load_image_gzipped_buffer(const char *filename, uint64_t max_sz,
     ssize_t bytes;
     int ret = -1;
 
-    if (!g_file_get_contents(filename, (char **) &compressed_data, &len,
-                             NULL)) {
+    if (!boot_image_get_contents(filename, (char **) &compressed_data, &len,
+                                 NULL)) {
         goto out;
     }
 
@@ -1086,7 +1086,7 @@ ssize_t rom_add_file(const char *file, const char *fw_dir,
     MachineClass *mc = MACHINE_GET_CLASS(qdev_get_machine());
     Rom *rom;
     gsize size;
-    g_autoptr(GError) gerr = NULL;
+    Error *err = NULL;
     char devpath[100];
 
     if (as && mr) {
@@ -1104,10 +1104,11 @@ ssize_t rom_add_file(const char *file, const char *fw_dir,
         rom->path = g_strdup(file);
     }
 
-    if (!g_file_get_contents(rom->path, (gchar **) &rom->data,
-                             &size, &gerr)) {
+    if (!boot_image_get_contents(rom->path, (gchar **) &rom->data,
+                                 &size, &err)) {
         fprintf(stderr, "rom: file %-20s: error %s\n",
-                rom->name, gerr->message);
+                rom->name, error_get_pretty(err));
+        error_free(err);
         goto err;
     }
 
@@ -1930,7 +1931,7 @@ ssize_t load_targphys_hex_as(const char *filename, hwaddr *entry,
     gchar *hex_blob;
     ssize_t total_size = 0;
 
-    if (!g_file_get_contents(filename, &hex_blob, &hex_blob_size, NULL)) {
+    if (!boot_image_get_contents(filename, &hex_blob, &hex_blob_size, NULL)) {
         return -1;
     }
 
