@@ -394,4 +394,21 @@ int qcrypto_tls_session_get_key_size(QCryptoTLSSession *sess,
  */
 char *qcrypto_tls_session_get_peer_name(QCryptoTLSSession *sess);
 
+/**
+ * qcrypto_tls_session_get_kex_group:
+ * @sess: the TLS session object
+ *
+ * Get the name of the key exchange group that was negotiated in the
+ * completed handshake, for example "X25519-MLKEM768" for the
+ * post-quantum hybrid group or "X25519" for a classical one.  The
+ * value is also reported by the qcrypto_tls_session_kex trace event.
+ *
+ * The returned data must be released with g_free()
+ * when no longer required.
+ *
+ * Returns: the group name, or NULL if the handshake has not
+ * completed or used no (EC)DHE group.
+ */
+char *qcrypto_tls_session_get_kex_group(QCryptoTLSSession *sess);
+
 #endif /* QCRYPTO_TLSSESSION_H */

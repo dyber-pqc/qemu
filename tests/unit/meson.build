@@ -107,6 +107,8 @@ if have_block
                                    tasn1, crypto, gnutls],
       'test-crypto-tlssession': ['crypto-tls-x509-helpers.c', 'crypto-tls-psk-helpers.c',
                                  tasn1, crypto, gnutls],
+      'test-crypto-tlssession-pq': ['crypto-tls-x509-helpers.c', 'crypto-tls-psk-helpers.c',
+                                    tasn1, crypto, gnutls],
       'test-io-channel-tls': ['io-channel-helpers.c', 'crypto-tls-x509-helpers.c',
                               tasn1, io, crypto, gnutls]}
   endif
@@ -184,6 +186,7 @@ slow_tests = {
   'test-crypto-block' : 300,
   'test-crypto-tlscredsx509': 90,
   'test-crypto-tlssession': 90,
+  'test-crypto-tlssession-pq': 90,
   'test-replication': 60,
 }
 

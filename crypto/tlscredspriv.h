@@ -34,6 +34,7 @@ struct QCryptoTLSCreds {
     QCryptoTLSCredsEndpoint endpoint;
     bool verifyPeer;
     char *priority;
+    bool requirePQKex; /* QuantaVirt: require hybrid ML-KEM kex */
     QCryptoTLSCredsBox *box;
 };
 

@@ -493,13 +493,21 @@
 # @priority: a gnutls priority string as described at
 #     https://gnutls.org/manual/html_node/Priority-Strings.html
 #
+# @require-pq-kex: if true, only TLS 1.3 with a post-quantum hybrid
+#     ML-KEM key exchange group (such as X25519MLKEM768) is allowed,
+#     and a handshake that negotiates any other key exchange is
+#     refused.  Creating a session fails if the GnuTLS library offers
+#     no hybrid group.  Not supported with tls-creds-anon.  This is a
+#     QuantaVirt extension.  (default: false)
+#
 # Since: 2.5
 ##
 { 'struct': 'TlsCredsProperties',
   'data': { '*verify-peer': 'bool',
             '*dir': 'str',
             '*endpoint': 'QCryptoTLSCredsEndpoint',
-            '*priority': 'str' } }
+            '*priority': 'str',
+            '*require-pq-kex': 'bool' } }
 
 ##
 # @TlsCredsAnonProperties:
