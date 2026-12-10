@@ -1,0 +1,221 @@
+# QuantaVirt QEMU CI
+#
+# Builds the minimal hardened QuantaVirt configuration and runs the unit
+# tests plus the qtests for code QuantaVirt changes, twice:
+#
+#  - against Ubuntu 24.04's own GnuTLS (3.8.3, no post-quantum groups):
+#    require-pq-kex must refuse to create sessions;
+#  - against GnuTLS 3.8.14 built with leancrypto: hybrid X25519MLKEM768
+#    must be negotiated, and classical-only peers must be refused.
+#
+# Every third-party action is pinned by commit SHA.
+
+name: QuantaVirt CI
+
+on:
+  push:
+    branches: [quantavirt, 'quantavirt-*']
+  pull_request:
+    branches: [quantavirt]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Minimal hardened configuration: two system targets, seccomp sandbox,
+  # GnuTLS as the only crypto backend, VNC as the only display, no audio.
+  QEMU_CONFIGURE_FLAGS: >-
+    --target-list=x86_64-softmmu,aarch64-softmmu
+    --enable-seccomp
+    --enable-gnutls --disable-nettle --disable-gcrypt
+    --enable-vnc --disable-vnc-sasl --disable-vnc-jpeg --disable-png
+    --disable-gtk --disable-sdl --disable-sdl-image --disable-vte
+    --disable-spice --disable-spice-protocol --disable-opengl
+    --disable-virglrenderer --disable-curses --disable-cocoa
+    --disable-dbus-display --disable-brlapi --disable-xkbcommon
+    --audio-drv-list=
+    --disable-alsa --disable-pa --disable-pipewire --disable-jack
+    --disable-oss --disable-sndio
+    --disable-libusb --disable-usb-redir --disable-smartcard
+    --disable-docs --disable-rust
+  NETTLE_VERSION: 3.10.2
+  LEANCRYPTO_VERSION: 1.9.1
+  GNUTLS_VERSION: 3.8.14
+  PQTLS_PREFIX: /opt/pqtls
+
+jobs:
+  build-test:
+    name: build + test (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: distro GnuTLS
+            pqtls: false
+          - name: GnuTLS 3.8.14 + leancrypto
+            pqtls: true
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 1G
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential ninja-build python3-venv pkg-config git ccache \
+            flex bison libglib2.0-dev libpixman-1-dev libfdt-dev zlib1g-dev \
+            libseccomp-dev libtasn1-6-dev libgnutls28-dev gnutls-bin \
+            libgmp-dev m4 meson libunistring-dev
+
+      - name: Prepare post-quantum GnuTLS prefix
+        if: matrix.pqtls
+        run: |
+          sudo mkdir -p "$PQTLS_PREFIX"
+          sudo chown "$(id -u):$(id -g)" "$PQTLS_PREFIX"
+
+      - name: Cache post-quantum GnuTLS
+        if: matrix.pqtls
+        id: pqtls-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.PQTLS_PREFIX }}
+          key: pqtls-ubuntu-24.04-nettle${{ env.NETTLE_VERSION }}-leancrypto${{ env.LEANCRYPTO_VERSION }}-gnutls${{ env.GNUTLS_VERSION }}-v1
+
+      - name: Build nettle, leancrypto and GnuTLS
+        if: matrix.pqtls && steps.pqtls-cache.outputs.cache-hit != 'true'
+        run: |
+          set -eux
+          src=$(mktemp -d)
+          cd "$src"
+          curl -fsSLO "https://ftp.gnu.org/gnu/nettle/nettle-${NETTLE_VERSION}.tar.gz"
+          curl -fsSLO "https://github.com/smuellerDD/leancrypto/archive/refs/tags/v${LEANCRYPTO_VERSION}.tar.gz"
+          curl -fsSLO "https://www.gnupg.org/ftp/gcrypt/gnutls/v3.8/gnutls-${GNUTLS_VERSION}.tar.xz"
+          ls -l
+          tar xf "nettle-${NETTLE_VERSION}.tar.gz"
+          tar xf "v${LEANCRYPTO_VERSION}.tar.gz"
+          tar xf "gnutls-${GNUTLS_VERSION}.tar.xz"
+
+          (cd "nettle-${NETTLE_VERSION}" &&
+           ./configure --prefix="$PQTLS_PREFIX" --libdir="$PQTLS_PREFIX/lib" \
+             --disable-documentation --disable-openssl &&
+           make -j"$(nproc)" && make install)
+
+          (cd "leancrypto-${LEANCRYPTO_VERSION}" &&
+           meson setup build --prefix="$PQTLS_PREFIX" --libdir=lib \
+             --buildtype=release -Dapps=disabled -Dtests=disabled &&
+           meson compile -C build && meson install -C build)
+
+          export PKG_CONFIG_PATH="$PQTLS_PREFIX/lib/pkgconfig"
+          export LDFLAGS="-Wl,-rpath,$PQTLS_PREFIX/lib"
+          (cd "gnutls-${GNUTLS_VERSION}" &&
+           ./configure --prefix="$PQTLS_PREFIX" --libdir="$PQTLS_PREFIX/lib" \
+             --with-leancrypto --without-p11-kit --without-tpm \
+             --without-tpm2 --disable-doc --disable-tests \
+             --disable-guile --without-idn --with-included-unistring &&
+           make -j"$(nproc)" && make install)
+
+      - name: Show GnuTLS hybrid groups
+        if: matrix.pqtls
+        run: |
+          "$PQTLS_PREFIX/bin/gnutls-cli" --version | head -1
+          "$PQTLS_PREFIX/bin/gnutls-cli" --list | grep -i '^Groups' || true
+          "$PQTLS_PREFIX/bin/gnutls-cli" --list | grep -i 'MLKEM'
+
+      - name: Restore ccache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-${{ matrix.pqtls }}-${{ github.sha }}
+          restore-keys: ccache-${{ matrix.pqtls }}-
+
+      - name: Configure
+        run: |
+          set -x
+          mkdir build
+          cd build
+          extra=()
+          if [ "${{ matrix.pqtls }}" = "true" ]; then
+            export PKG_CONFIG_PATH="$PQTLS_PREFIX/lib/pkgconfig"
+            extra+=("--extra-ldflags=-Wl,-rpath,$PQTLS_PREFIX/lib")
+          fi
+          # shellcheck disable=SC2086
+          ../configure $QEMU_CONFIGURE_FLAGS "${extra[@]}" || {
+            cat meson-logs/meson-log.txt | tail -100; exit 1; }
+          grep -E "GNUTLS support|seccomp|TLS priority" meson-logs/meson-log.txt | tail -5 || true
+
+      - name: Build
+        run: |
+          make -C build -j"$(nproc)"
+          ccache -s
+          ldd build/qemu-system-x86_64 | grep -E "gnutls|nettle|leancrypto|seccomp"
+
+      - name: Unit tests (make check-unit)
+        env:
+          QEMU_TEST_REQUIRE_PQ_TLS: ${{ matrix.pqtls && '1' || '' }}
+        run: |
+          if [ -z "$QEMU_TEST_REQUIRE_PQ_TLS" ]; then unset QEMU_TEST_REQUIRE_PQ_TLS; fi
+          make -C build check-unit -j"$(nproc)" || {
+            cat build/meson-logs/testlog.txt | tail -200; exit 1; }
+
+      - name: PQ TLS session unit test (verbose)
+        run: |
+          cd build
+          if [ "${{ matrix.pqtls }}" = "true" ]; then export QEMU_TEST_REQUIRE_PQ_TLS=1; fi
+          ./tests/unit/test-crypto-tlssession-pq --tap --verbose 2>&1 | tee pq-unit.tap
+          if [ "${{ matrix.pqtls }}" = "true" ]; then
+            # Nothing may be skipped except the "unavailable" case
+            if grep -E "^ok .*# SKIP" pq-unit.tap | grep -v "/unavailable"; then
+              echo "PQ unit tests were skipped with a PQ-capable GnuTLS"; exit 1
+            fi
+            grep -q "negotiated group: server=X25519-MLKEM768" pq-unit.tap
+          else
+            grep -E "^ok .*/unavailable" pq-unit.tap | grep -v SKIP
+          fi
+
+      - name: Migration TLS qtests
+        run: |
+          cd build
+          make -j"$(nproc)" tests/qtest/migration-test
+          export QTEST_QEMU_BINARY=./qemu-system-x86_64
+          export QTEST_QEMU_IMG=./qemu-img
+          ./tests/qtest/migration-test --tap --full \
+            -p /x86_64/migration/precopy/tcp/tls \
+            -p /x86_64/migration/precopy/unix/tls \
+            -p /x86_64/migration/multifd/tcp/tls 2>&1 | tee migration.tap
+          if grep -E "^not ok" migration.tap; then exit 1; fi
+          grep -E "^ok .*/pq-classical-src" migration.tap
+          if [ "${{ matrix.pqtls }}" = "true" ]; then
+            grep -E "^ok .*/pq-require" migration.tap | grep -v SKIP
+          fi
+
+      - name: End-to-end PQ TLS chardev check (real QEMU + gnutls-cli)
+        if: matrix.pqtls
+        run: |
+          bash tests/quantavirt/pq-tls-chardev.sh \
+            build/qemu-system-x86_64 "$PQTLS_PREFIX/bin"
+
+      - name: Upload test logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: logs-${{ matrix.pqtls && 'pqtls' || 'distro' }}
+          path: |
+            build/meson-logs/
+            build/*.tap
+          if-no-files-found: ignore
