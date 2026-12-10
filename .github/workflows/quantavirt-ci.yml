@@ -179,8 +179,10 @@ jobs:
           if [ "${{ matrix.pqtls }}" = "true" ]; then export QEMU_TEST_REQUIRE_PQ_TLS=1; fi
           ./tests/unit/test-crypto-tlssession-pq --tap --verbose 2>&1 | tee pq-unit.tap
           if [ "${{ matrix.pqtls }}" = "true" ]; then
-            # Nothing may be skipped except the "unavailable" case
-            if grep -E "^ok .*# SKIP" pq-unit.tap | grep -v "/unavailable"; then
+            # Nothing may be skipped except "unavailable" and the pure
+            # ML-KEM peer, which GnuTLS 3.8.14 cannot build
+            if grep -E "^ok .*# SKIP" pq-unit.tap |
+                grep -v -e "/unavailable" -e "/server-require-client-pure-mlkem"; then
               echo "PQ unit tests were skipped with a PQ-capable GnuTLS"; exit 1
             fi
             grep -q "negotiated group: server=X25519-MLKEM768" pq-unit.tap
@@ -196,10 +198,12 @@ jobs:
           export QTEST_QEMU_IMG=./qemu-img
           # One process per test: the migration framework does not
           # support several -p filters in one run.
-          ./tests/qtest/migration-test --full -l > all-tests.txt
-          grep -E '^/x86_64/migration/(precopy|multifd)/(tcp|unix)/tls/' \
-            all-tests.txt > tls-tests.txt
+          ./tests/qtest/migration-test --full -l > all-tests.txt 2>&1 || true
+          head -5 all-tests.txt
+          grep -oE '/x86_64/migration/(precopy|multifd)/(tcp|unix)/tls/[^ ]+' \
+            all-tests.txt | sort -u > tls-tests.txt || true
           cat tls-tests.txt
+          test -s tls-tests.txt
           : > migration.tap
           while read -r t; do
             ./tests/qtest/migration-test --tap --full -p "$t" 2>&1 |
