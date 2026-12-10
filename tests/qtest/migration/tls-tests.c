@@ -18,6 +18,7 @@
 #include "migration/migration-util.h"
 
 #include "tests/unit/crypto-tls-psk-helpers.h"
+#include <gnutls/gnutls.h>
 #ifdef CONFIG_TASN1
 # include "tests/unit/crypto-tls-x509-helpers.h"
 #endif /* CONFIG_TASN1 */
@@ -701,10 +702,117 @@ static void test_multifd_tcp_tls_x509_reject_anon_client(char *name,
 }
 #endif /* CONFIG_TASN1 */
 
+/*
+ * QuantaVirt: post-quantum key exchange policy (require-pq-kex) on the
+ * migration channel.
+ */
+static bool tls_pq_kex_available(void)
+{
+    const gnutls_group_t *groups = gnutls_group_list();
+    size_t i;
+
+    for (i = 0; groups && groups[i]; i++) {
+        const char *name = gnutls_group_get_name(groups[i]);
+        if (name && strstr(name, "MLKEM")) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void *
+migrate_hook_start_tls_psk_pq_common(QTestState *from,
+                                     QTestState *to,
+                                     bool src_require,
+                                     const char *src_priority,
+                                     bool dst_require)
+{
+    struct TestMigrateTLSPSKData *data =
+        g_new0(struct TestMigrateTLSPSKData, 1);
+
+    data->workdir = g_strdup_printf("%s/tlscredspsk0", tmpfs);
+    data->pskfile = g_strdup_printf("%s/%s", data->workdir,
+                                    QCRYPTO_TLS_CREDS_PSKFILE);
+    g_mkdir_with_parents(data->workdir, 0700);
+    test_tls_psk_init(data->pskfile);
+
+    qtest_qmp_assert_success(from,
+                             "{ 'execute': 'object-add',"
+                             "  'arguments': { 'qom-type': 'tls-creds-psk',"
+                             "                 'id': 'tlscredspsk0',"
+                             "                 'endpoint': 'client',"
+                             "                 'dir': %s,"
+                             "                 'priority': %s,"
+                             "                 'require-pq-kex': %i,"
+                             "                 'username': 'qemu'} }",
+                             data->workdir, src_priority, src_require);
+
+    qtest_qmp_assert_success(to,
+                             "{ 'execute': 'object-add',"
+                             "  'arguments': { 'qom-type': 'tls-creds-psk',"
+                             "                 'id': 'tlscredspsk0',"
+                             "                 'endpoint': 'server',"
+                             "                 'dir': %s,"
+                             "                 'priority': 'NORMAL',"
+                             "                 'require-pq-kex': %i } }",
+                             data->workdir, dst_require);
+
+    migrate_set_parameter_str(from, "tls-creds", "tlscredspsk0");
+    migrate_set_parameter_str(to, "tls-creds", "tlscredspsk0");
+
+    return data;
+}
+
+static void *
+migrate_hook_start_tls_psk_pq_require(QTestState *from, QTestState *to)
+{
+    return migrate_hook_start_tls_psk_pq_common(from, to, true, "NORMAL",
+                                                true);
+}
+
+static void *
+migrate_hook_start_tls_psk_pq_classical_src(QTestState *from,
+                                            QTestState *to)
+{
+    return migrate_hook_start_tls_psk_pq_common(
+        from, to, false,
+        "NORMAL:-GROUP-ALL:+GROUP-X25519:+GROUP-SECP256R1", true);
+}
+
+static void test_precopy_tcp_tls_psk_pq_require(char *name,
+                                                MigrateCommon *args)
+{
+    if (!tls_pq_kex_available()) {
+        g_test_skip("GnuTLS offers no hybrid ML-KEM group");
+        return;
+    }
+    args->start_hook = migrate_hook_start_tls_psk_pq_require;
+    args->end_hook = migrate_hook_end_tls_psk;
+
+    test_precopy_common(args);
+}
+
+/* A destination that requires PQ refuses a classical-only source */
+static void test_precopy_tcp_tls_psk_pq_classical_src(char *name,
+                                                      MigrateCommon *args)
+{
+    args->start_hook = migrate_hook_start_tls_psk_pq_classical_src;
+    args->end_hook = migrate_hook_end_tls_psk;
+    args->result = MIG_TEST_FAIL;
+
+    args->start.hide_stderr = true;
+
+    test_precopy_common(args);
+}
+
 static void migration_test_add_tls_smoke(MigrationTestEnv *env)
 {
     migration_test_add("/migration/precopy/tcp/tls/psk/match",
                        test_precopy_tcp_tls_psk_match);
+    migration_test_add("/migration/precopy/tcp/tls/psk/pq-require",
+                       test_precopy_tcp_tls_psk_pq_require);
+    migration_test_add("/migration/precopy/tcp/tls/psk/pq-classical-src",
+                       test_precopy_tcp_tls_psk_pq_classical_src);
 }
 
 void migration_test_add_tls(MigrationTestEnv *env)
