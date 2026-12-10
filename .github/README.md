@@ -36,6 +36,7 @@ refuses that session and reports what every session used.
 | | Upstream QEMU 11.1 | QuantaVirt QEMU |
 |---|---|---|
 | **Post-quantum key exchange** | Possible through a priority string, never checked | `require-pq-kex=on`: TLS 1.3 with a hybrid ML-KEM group (X25519MLKEM768 first) or the handshake fails. Classical-only, TLS 1.2 and pure ML-KEM peers are refused |
+| **Verified boot images** | Loaders ignore `-add-fd`; a firmware name in the working directory overrides QEMU's own | Every kernel, initrd, DTB and firmware accepts `/dev/fdset/N`; `sealed-boot-images=on` loads only sealed memfds or QEMU's own firmware; `query-boot-images` reports the SHA-256 of each image |
 | **Proof of what was negotiated** | None | `query-tls-capabilities`; `tls-kex-group` in `query-vnc`, `query-migrate` and `info vnc`; a trace event for every TLS session |
 | **TLS library** | The distro GnuTLS: 3.8.3 on Ubuntu 24.04, no ML-KEM | GnuTLS 3.8.14 with leancrypto, bundled and pinned by checksum |
 | **Attack surface** | Default build: dozens of disk formats, network backends, displays, audio, USB passthrough | Only what QuantaVirt uses: qcow2/raw/RBD, slirp, VNC, QMP, NBD server, seccomp |
@@ -105,8 +106,10 @@ The ranked plan, with effort, risk and how each item is tested, is in
 2. QMP reporting of TLS and post-quantum state (done)
 3. Hardened build profile and reproducible release package (built;
    being verified in CI)
-4. Verified boot images: ML-DSA-signed kernels, initrds and firmware,
-   handed to QEMU as already-verified file descriptors
+4. Verified boot images: kernels, initrds and firmware handed over as
+   sealed memfds through `/dev/fdset`, `sealed-boot-images=on`, and
+   `query-boot-images` with the SHA-256 of everything loaded (built;
+   being verified in CI)
 5. ML-KEM-wrapped secrets for disk encryption keys
 6. QuantaVNC post-quantum security types in QEMU's VNC server
 7. Post-quantum virtio-crypto for guests, then Dyber's QUAC 100

@@ -254,33 +254,61 @@ TLS through `query-tls-capabilities`, and cannot spawn a program (an
 runs under the same sandbox. Pushing a `quantavirt-v*` tag publishes the
 tarball, checksums and manifest as a GitHub release.
 
-### 4. Verified boot images: fd-passing for `-kernel`/`-initrd`/firmware
+### 4. Verified boot images: sealed memfds through `/dev/fdset` (in progress)
 
-**Effort:** small-medium. **Risk:** low. **Upstreamable:** yes (the
-fd-passing part).
+**Upstreamable:** yes (`qemu_open()` in the loaders, `query-boot-images`);
+the policy is QuantaVirt's.
 
-The idea "ML-DSA check of `-kernel`/`-initrd`/firmware inside QEMU" was
-reshaped. QEMU has no image signature checking, and upstream would not
-take a QuantaVirt signature format into the loader. Checking signatures in
-the agent instead leaves a race: the file can be replaced between the
-agent's check and QEMU's `open()`. QEMU already supports passing
-pre-opened file descriptors (`-add-fd`, `/dev/fdset/N` through
-`qemu_open()`), but the boot loaders do not use it:
-`hw/core/loader.c` (`load_image_size()`, `load_elf()` and friends) and
-`hw/i386/x86-common.c` (`fopen(kernel_filename)`) call plain
-`open()`/`fopen()`.
+QEMU has no image signature checking, and upstream would not take a
+QuantaVirt signature format into its loaders. Checking signatures in the
+agent instead leaves a race: the file can change between the agent's check
+and QEMU's read. Passing QEMU a descriptor to the checked file
+(`-add-fd`) is not enough either: anyone with write access can change the
+file in place, and the descriptor then reads the new bytes (the test below
+shows this). Upstream's loaders also ignored `-add-fd`, calling plain
+`open()`, `fopen()`, `g_file_get_contents()` and `g_mapped_file_new()`,
+and `qemu_find_file()` tries a bare firmware name such as `bios-256k.bin`
+in the working directory before QEMU's own firmware directory.
 
-* Switch those loaders to `qemu_open()` so `-kernel /dev/fdset/1` works.
-* The agent opens the kernel/initrd/firmware, verifies the bytes it read
-  against an ML-DSA-65 signature (QuantaVirt's manifest format, same as
-  its secure-boot manifests), then passes the same fd with `-add-fd`, so
-  QEMU loads exactly the verified bytes.
-* Optional later: a `-object image-verifier` that does the check inside
-  QEMU for deployments without the agent.
+What this fork does:
 
-*Test:* qtest booting a tiny kernel from `/dev/fdset`; agent integration
-test that tampers with the file after verification and shows QEMU still
-loads the verified bytes.
+* **One way to open boot images.** `hw/core/boot-image.c` opens every
+  kernel, initrd, device tree, firmware image, option ROM, `-shim` and
+  `-fw_cfg file=` through `qemu_open()`, so all of them accept
+  `/dev/fdset/N`, and rewinds the descriptor (fdset descriptors share one
+  offset). The loaders in `hw/core/loader.c`, `hw/i386/x86-common.c`,
+  `hw/arm/boot.c`, `hw/nvram/fw_cfg.c` and `system/vl.c` use it.
+* **`-machine ...,sealed-boot-images=on`.** Every boot image must be a
+  memfd sealed with `F_SEAL_WRITE`, `F_SEAL_GROW` and `F_SEAL_SHRINK`
+  (its bytes can never change again, not even through the agent's own
+  descriptor), or a file in QEMU's own firmware directories. Anything
+  else, including a firmware name planted in the working directory, is
+  refused and QEMU does not start.
+* **`query-boot-images`** (QMP) lists every image QEMU loaded: path,
+  size, SHA-256, whether it was sealed, whether it came from QEMU's
+  firmware directory. The agent compares the hashes with what it
+  verified.
+
+The agent's side: read the image, verify its ML-DSA-65 signature
+(QuantaVirt's manifest format, as for its secure-boot manifests), copy
+the verified bytes into a `memfd_create(MFD_ALLOW_SEALING)`, seal it,
+reopen it read-only through `/proc/self/fd/N`, pass that with
+`-add-fd fd=N,set=1 -kernel /dev/fdset/1`, start QEMU with
+`sealed-boot-images=on`, and check `query-boot-images`.
+
+Optional later: a `-object image-verifier` that checks ML-DSA signatures
+inside QEMU for deployments without the agent.
+
+*Test:* `tests/quantavirt/boot-image-fdset.py` generates its own kernels
+(a 32-bit PVH ELF for x86_64 that prints on the debug console, a raw
+AArch64 image that prints on the PL011) and checks: a sealed memfd boots
+through `/dev/fdset` with the policy on, cannot be written after it was
+sealed, and `query-boot-images` reports its SHA-256; a plain file and an
+unsealed memfd are refused; without the policy a file boots as upstream
+and is reported unsealed; a file changed in place after its descriptor was
+taken boots changed (why sealing is needed); a `bios-256k.bin` planted in
+the working directory replaces the firmware upstream and is refused with
+the policy; and the same sealed boot works on the aarch64 `virt` machine.
 
 ### 5. ML-KEM-wrapped secrets for disk encryption keys
 

@@ -195,6 +195,11 @@ jobs:
               ./tests/qtest/quantavirt-tls-test --tap --verbose
           done
 
+      - name: Verified boot images (/dev/fdset, sealed-boot-images)
+        run: |
+          python3 tests/quantavirt/boot-image-fdset.py \
+            build/qemu-system-x86_64 build/qemu-system-aarch64
+
       - name: End-to-end VNC check (real QEMU, VeNCrypt X509)
         run: |
           args=(build/qemu-system-x86_64)
