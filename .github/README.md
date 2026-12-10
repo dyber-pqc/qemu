@@ -96,10 +96,15 @@ checks, with real peers:
   reports its SHA-256, while plain files, unsealed memfds and a firmware
   file planted in the working directory are refused.
 
-Being brought up now: the release package is built twice and must match
-byte for byte, then unpacked in a clean container where the QuantaVirt
-agent's own command line has to boot SeaBIOS under `-sandbox` with
-seccomp in force.
+The release package is built twice, from different directories with
+different job counts, and must match byte for byte. It is then unpacked
+in a clean container with only its runtime libraries, where every binary
+must be PIE with full RELRO, a non-executable stack, stack protector,
+`_FORTIFY_SOURCE`, `$ORIGIN` runpaths, the bundled GnuTLS and no build
+paths, only the features the profile enables may be present, and the
+QuantaVirt agent's own command line has to boot SeaBIOS under `-sandbox`
+with seccomp in force, report post-quantum TLS over QMP, and refuse an
+`exec:` migration.
 
 ## Roadmap
 
@@ -108,8 +113,7 @@ The ranked plan, with effort, risk and how each item is tested, is in
 
 1. Required post-quantum TLS for every QEMU TLS channel (done)
 2. QMP reporting of TLS and post-quantum state (done)
-3. Hardened build profile and reproducible release package (built;
-   being verified in CI)
+3. Hardened build profile and reproducible release package (done)
 4. Verified boot images: kernels, initrds and firmware handed over as
    sealed memfds through `/dev/fdset`, `sealed-boot-images=on`, and
    `query-boot-images` with the SHA-256 of everything loaded (done)
