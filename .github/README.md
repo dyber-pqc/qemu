@@ -90,7 +90,11 @@ checks, with real peers:
 - a live migration with `require-pq-kex` reports X25519-MLKEM768 on source
   and destination, and a classical source is refused;
 - QEMU's VNC server refuses a classical VeNCrypt client and accepts
-  `gnutls-cli` with X25519-MLKEM768; the chardev socket does the same.
+  `gnutls-cli` with X25519-MLKEM768; the chardev socket does the same;
+- on x86_64 and aarch64, a kernel sealed in a memfd boots through
+  `/dev/fdset` with `sealed-boot-images=on` and `query-boot-images`
+  reports its SHA-256, while plain files, unsealed memfds and a firmware
+  file planted in the working directory are refused.
 
 Being brought up now: the release package is built twice and must match
 byte for byte, then unpacked in a clean container where the QuantaVirt
@@ -108,8 +112,7 @@ The ranked plan, with effort, risk and how each item is tested, is in
    being verified in CI)
 4. Verified boot images: kernels, initrds and firmware handed over as
    sealed memfds through `/dev/fdset`, `sealed-boot-images=on`, and
-   `query-boot-images` with the SHA-256 of everything loaded (built;
-   being verified in CI)
+   `query-boot-images` with the SHA-256 of everything loaded (done)
 5. ML-KEM-wrapped secrets for disk encryption keys
 6. QuantaVNC post-quantum security types in QEMU's VNC server
 7. Post-quantum virtio-crypto for guests, then Dyber's QUAC 100

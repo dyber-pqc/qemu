@@ -57,7 +57,7 @@ jobs:
             echo "snapshot=$QUANTAVIRT_APT_SNAPSHOT"
             echo "build-packages=${QUANTAVIRT_BUILD_PACKAGES[*]}"
             echo "runtime-packages=${QUANTAVIRT_RUNTIME_PACKAGES[*]}"
-            echo "apt-key=apt-${QUANTAVIRT_APT_SNAPSHOT}-${{ hashFiles('configs/quantavirt/profile.sh') }}"
+            echo "apt-key=apt-v2-${QUANTAVIRT_APT_SNAPSHOT}-${{ hashFiles('configs/quantavirt/profile.sh') }}"
           } | tee -a "$GITHUB_OUTPUT"
 
   apt:
@@ -89,15 +89,22 @@ jobs:
           # Keep downloaded .debs (the image deletes them by default).
           rm -f /etc/apt/apt.conf.d/docker-clean
           # ca-certificates from the live archive first: the snapshot
-          # service is HTTPS only.  Then start over from the snapshot.
+          # service is HTTPS only.  Then start over from the snapshot,
+          # fetching what that pulled in too (openssl...): the build
+          # containers start without it and cannot use HTTPS either.
           apt-get update
+          dpkg-query -W -f '${Package}\n' | sort > /tmp/pkgs-before
           apt-get install -y --no-install-recommends ca-certificates
+          dpkg-query -W -f '${Package}\n' | sort > /tmp/pkgs-after
+          live=$(comm -13 /tmp/pkgs-before /tmp/pkgs-after | tr '\n' ' ')
+          echo "pulled in by ca-certificates: $live"
+          apt-get clean
           rm -rf /var/lib/apt/lists/*
           # shellcheck disable=SC2086
           apt-get $retry update --snapshot "$SNAPSHOT"
           # shellcheck disable=SC2086
           apt-get $retry install -y --no-install-recommends --download-only --reinstall \
-            --snapshot "$SNAPSHOT" ca-certificates python3 binutils $PACKAGES
+            --snapshot "$SNAPSHOT" $live python3 binutils $PACKAGES
           ls /var/cache/apt/archives | wc -l
           du -sh /var/cache/apt/archives /var/lib/apt/lists
       - if: steps.cache.outputs.cache-hit != 'true'
