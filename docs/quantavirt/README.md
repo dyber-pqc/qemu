@@ -254,7 +254,7 @@ TLS through `query-tls-capabilities`, and cannot spawn a program (an
 runs under the same sandbox. Pushing a `quantavirt-v*` tag publishes the
 tarball, checksums and manifest as a GitHub release.
 
-### 4. Verified boot images: sealed memfds through `/dev/fdset` (in progress)
+### 4. Verified boot images: sealed memfds through `/dev/fdset` (done)
 
 **Upstreamable:** yes (`qemu_open()` in the loaders, `query-boot-images`);
 the policy is QuantaVirt's.
