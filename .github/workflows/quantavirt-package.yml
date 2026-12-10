@@ -44,6 +44,7 @@ jobs:
       snapshot: ${{ steps.p.outputs.snapshot }}
       build-packages: ${{ steps.p.outputs.build-packages }}
       runtime-packages: ${{ steps.p.outputs.runtime-packages }}
+      apt-key: ${{ steps.p.outputs.apt-key }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -56,11 +57,60 @@ jobs:
             echo "snapshot=$QUANTAVIRT_APT_SNAPSHOT"
             echo "build-packages=${QUANTAVIRT_BUILD_PACKAGES[*]}"
             echo "runtime-packages=${QUANTAVIRT_RUNTIME_PACKAGES[*]}"
+            echo "apt-key=apt-${QUANTAVIRT_APT_SNAPSHOT}-${{ hashFiles('configs/quantavirt/profile.sh') }}"
           } | tee -a "$GITHUB_OUTPUT"
+
+  apt:
+    # The Ubuntu snapshot service is slow and rate-limits, so its package
+    # lists and .debs are fetched once and cached.  A snapshot never
+    # changes, so the cache holds exactly what the snapshot serves.
+    name: fetch pinned Ubuntu packages
+    needs: profile
+    runs-on: ubuntu-24.04
+    container: ${{ needs.profile.outputs.image }}
+    timeout-minutes: 60
+    steps:
+      - id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            /var/lib/apt/lists
+            /var/cache/apt/archives
+          key: ${{ needs.profile.outputs.apt-key }}
+          lookup-only: true
+      - name: Download from the Ubuntu snapshot
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          SNAPSHOT: ${{ needs.profile.outputs.snapshot }}
+          PACKAGES: ${{ needs.profile.outputs.build-packages }} ${{ needs.profile.outputs.runtime-packages }}
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          retry="-o Acquire::Retries=20 -o Acquire::Queue-Mode=access"
+          # Keep downloaded .debs (the image deletes them by default).
+          rm -f /etc/apt/apt.conf.d/docker-clean
+          # ca-certificates from the live archive first: the snapshot
+          # service is HTTPS only.  Then start over from the snapshot.
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates
+          rm -rf /var/lib/apt/lists/*
+          # shellcheck disable=SC2086
+          apt-get $retry update --snapshot "$SNAPSHOT"
+          # shellcheck disable=SC2086
+          apt-get $retry install -y --no-install-recommends --download-only --reinstall \
+            --snapshot "$SNAPSHOT" ca-certificates python3 binutils $PACKAGES
+          ls /var/cache/apt/archives | wc -l
+          du -sh /var/cache/apt/archives /var/lib/apt/lists
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            /var/lib/apt/lists
+            /var/cache/apt/archives
+          key: ${{ needs.profile.outputs.apt-key }}
 
   build:
     name: build package (${{ matrix.copy }})
-    needs: profile
+    needs: [profile, apt]
     runs-on: ubuntu-24.04
     container: ${{ needs.profile.outputs.image }}
     timeout-minutes: 120
@@ -76,19 +126,23 @@ jobs:
             srcdir: /var/tmp/qv-elsewhere/qemu-b
             jobs: 2
     steps:
-      - name: Install build packages from the Ubuntu snapshot
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            /var/lib/apt/lists
+            /var/cache/apt/archives
+          key: ${{ needs.profile.outputs.apt-key }}
+          fail-on-cache-miss: true
+      - name: Install build packages (pinned snapshot, from the cache)
         env:
           SNAPSHOT: ${{ needs.profile.outputs.snapshot }}
           PACKAGES: ${{ needs.profile.outputs.build-packages }}
         run: |
           export DEBIAN_FRONTEND=noninteractive
-          # ca-certificates first: the snapshot service is HTTPS only.
-          apt-get update
-          apt-get install -y --no-install-recommends ca-certificates
-          apt-get update --snapshot "$SNAPSHOT"
+          rm -f /etc/apt/apt.conf.d/docker-clean
           # shellcheck disable=SC2086
-          apt-get install -y --no-install-recommends --snapshot "$SNAPSHOT" \
-            $PACKAGES
+          apt-get -o Acquire::Retries=20 install -y --no-install-recommends \
+            --snapshot "$SNAPSHOT" ca-certificates $PACKAGES
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -147,24 +201,29 @@ jobs:
 
   smoke:
     name: smoke test in a clean container
-    needs: [profile, build]
+    needs: [profile, apt, build]
     runs-on: ubuntu-24.04
     container: ${{ needs.profile.outputs.image }}
     timeout-minutes: 30
     steps:
-      - name: Install runtime packages only
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            /var/lib/apt/lists
+            /var/cache/apt/archives
+          key: ${{ needs.profile.outputs.apt-key }}
+          fail-on-cache-miss: true
+      - name: Install runtime packages only (pinned snapshot, from the cache)
         env:
           SNAPSHOT: ${{ needs.profile.outputs.snapshot }}
           PACKAGES: ${{ needs.profile.outputs.runtime-packages }}
         run: |
           export DEBIAN_FRONTEND=noninteractive
-          apt-get update
-          apt-get install -y --no-install-recommends ca-certificates
-          apt-get update --snapshot "$SNAPSHOT"
+          rm -f /etc/apt/apt.conf.d/docker-clean
           # The runtime packages, plus python3 and binutils for the test.
           # shellcheck disable=SC2086
-          apt-get install -y --no-install-recommends --snapshot "$SNAPSHOT" \
-            $PACKAGES python3 binutils
+          apt-get -o Acquire::Retries=20 install -y --no-install-recommends \
+            --snapshot "$SNAPSHOT" $PACKAGES python3 binutils
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
