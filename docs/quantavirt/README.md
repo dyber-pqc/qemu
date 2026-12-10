@@ -1,0 +1,335 @@
+# QuantaVirt QEMU
+
+This is QuantaVirt's build of [QEMU](https://www.qemu.org/), maintained by
+Dyber, Inc. on the `quantavirt` branch of
+[`dyber-pqc/qemu`](https://github.com/dyber-pqc/qemu). It is QEMU's latest
+stable release plus a short series of patches that add post-quantum
+protection, mainly to the network channels QEMU itself owns.
+
+QuantaVirt's management plane (QuantaCenter and the per-host
+`quantavirt-agent`) launches VMs with `qemu-system-x86_64`. Until now that
+was whatever QEMU the host distribution shipped. This fork gives the agent a
+QEMU it can rely on for the things below.
+
+## Why a fork
+
+QuantaVirt's own Rust control plane already negotiates hybrid
+X25519MLKEM768 TLS. QEMU opens its own sockets, though: live migration, the
+VNC server, NBD and chardev sockets. Upstream QEMU can be *configured* to
+prefer a post-quantum group, through the GnuTLS `priority` string of a
+`tls-creds-*` object, if it is linked against a GnuTLS that has one. But it
+cannot *guarantee* one:
+
+* QEMU never checks which key exchange was negotiated, so a typo in the
+  priority string, a distro GnuTLS policy, or a peer that only speaks
+  classical TLS silently gives a classical session.
+* Nothing records the group that was negotiated, so an operator cannot
+  audit it.
+* Distribution GnuTLS builds (Ubuntu 24.04 ships 3.8.3; Debian 13 ships
+  3.8.9 without leancrypto) have no hybrid groups at all.
+
+A fork lets QuantaVirt fix that now, ship a build that is known to have a
+post-quantum GnuTLS, and carry further post-quantum work that upstream may
+take later or never.
+
+## Branches and rebase policy
+
+* `master` is a plain mirror of upstream `qemu/qemu` `master`. Nothing
+  QuantaVirt-specific is committed there.
+* `quantavirt` (the default branch) is **the latest upstream stable release
+  tag plus the QuantaVirt patch series**. It currently starts at
+  **v11.1.4**.
+* The patch series stays small and self-contained. New code goes into new
+  files where possible (`crypto/tlspq.c`,
+  `tests/unit/test-crypto-tlssession-pq.c`, `tests/quantavirt/`), and edits
+  to upstream files are small hooks.
+* When upstream tags a new stable release `vX.Y.Z` (not a release
+  candidate), rebase the series onto it:
+
+  ```sh
+  git fetch upstream --tags
+  git switch quantavirt
+  git rebase --onto vX.Y.Z vOLD.Y.Z quantavirt
+  # fix conflicts, build, run CI locally if possible
+  git push --force-with-lease origin quantavirt
+  ```
+
+  Before force-pushing, tag the old head `quantavirt-vOLD.Y.Z` so that
+  every QuantaVirt release stays reproducible from a tag. Update the
+  "currently starts at" line above in the same push.
+* Stable point releases (vX.Y.1, vX.Y.2, ...) carry security fixes, so
+  rebase onto them promptly. Move to a new major release once its `.1` or
+  `.2` is out.
+* Every QuantaVirt commit is one logical change, with a message saying
+  what it does and why, so that it can be dropped or sent upstream on its
+  own.
+
+## License and what goes upstream
+
+QEMU is GPL-2.0-or-later as a whole, with some files under compatible
+licenses (the `crypto/` subsystem is LGPL-2.1-or-later). This fork keeps
+every existing license header unchanged. New files carry an
+`SPDX-License-Identifier` that matches their subsystem (LGPL-2.1-or-later
+in `crypto/`, GPL-2.0-or-later elsewhere) and a Dyber copyright line.
+Anything distributed from this fork is distributed under those licenses,
+with source.
+
+What we offer upstream (via the qemu-devel mailing list, per
+<https://www.qemu.org/contribute/>):
+
+* generic mechanisms that are useful without QuantaVirt: the
+  `require-pq-kex` policy and the negotiated-group trace event and query,
+  fd-passing for boot images, QMP introspection of TLS state;
+* test improvements and bug fixes found while doing this work.
+
+What stays here:
+
+* QuantaVirt-specific defaults, CI, packaging and this document;
+* protocol additions upstream is unlikely to accept: QuantaVNC's custom RFB
+  security types, vendor-range virtio-crypto algorithms, QUAC 100 support.
+
+## Roadmap
+
+Ranked by value to QuantaVirt over effort. Each item was checked against
+the QEMU v11.1.4 source. Where upstream already does the thing, the item
+has been reshaped or dropped, and that is noted.
+
+### 1. Required post-quantum TLS for every QEMU TLS channel (done)
+
+**Status: implemented** (`require-pq-kex` property, this branch).
+
+Every QEMU TLS user (`chardev/char-socket.c`, `migration/tls.c`,
+`nbd/client.c`, `nbd/server.c`, `ui/vnc-auth-vencrypt.c`, `ui/vnc-ws.c`)
+creates its session through `qcrypto_tls_session_new()` in
+`crypto/tlssession.c`. One change there covers migration, VNC (VeNCrypt and
+WebSocket), NBD (QEMU's NBD client and server, `qemu-nbd`,
+`qemu-storage-daemon`) and chardev TLS.
+
+```
+-object tls-creds-x509,id=tls0,dir=/etc/pki/qemu,endpoint=server,require-pq-kex=on
+```
+
+With `require-pq-kex=on`:
+
+* The session's priority string is limited to TLS 1.3 and to the hybrid
+  ML-KEM groups the linked GnuTLS offers (X25519-MLKEM768 first, then
+  SECP256R1-MLKEM768 and SECP384R1-MLKEM1024). Pure-PSK `psk_ke` handshakes,
+  which do no key exchange, are disabled.
+* After the handshake QEMU reads the negotiated group back and refuses the
+  session unless it is a hybrid ML-KEM group. This check does not trust
+  the priority string.
+* The negotiated group is logged by the `qcrypto_tls_session_kex` trace
+  event (`-trace qcrypto_tls_session_kex`) for every TLS session, whether
+  or not PQ is required, and is available to code via
+  `qcrypto_tls_session_get_kex_group()`.
+* If GnuTLS has no hybrid group, session creation fails with an error
+  that says so. QEMU never falls back to classical when PQ is required.
+  Anonymous credentials are refused, because TLS 1.3 has no anonymous
+  mode.
+
+GnuTLS requirement: hybrid groups need **GnuTLS 3.8.10 or newer built
+`--with-leancrypto`** (3.8.8 and 3.8.9 had them experimentally through
+liboqs). QuantaVirt builds link GnuTLS 3.8.14 + leancrypto 1.9.1, as CI
+does.
+
+Tests (all run in CI against both GnuTLS builds):
+
+* `tests/unit/test-crypto-tlssession-pq.c`: both sides required (hybrid
+  group negotiated); server-only required with a client that offers
+  hybrid and classical (like rustls); classical-only peer refused, on
+  either side; TLS 1.2-only peer refused, on either side; PSK with
+  `psk_dhe_ke` over a hybrid group; PSK classical peer refused; anonymous
+  credentials refused; and "no hybrid group in GnuTLS" gives a clear error.
+* `tests/qtest/migration/tls-tests.c`: live migration with both ends
+  required (`/migration/precopy/tcp/tls/psk/pq-require`), and a
+  destination that requires PQ refusing a classical-only source
+  (`.../pq-classical-src`).
+* `tests/quantavirt/pq-tls-chardev.sh`: the real `qemu-system-x86_64`
+  with a TLS chardev socket, probed by the independent `gnutls-cli`
+  client. Classical and TLS 1.2 clients are refused, an X25519MLKEM768
+  client gets through, and QEMU's trace log shows
+  `group=X25519-MLKEM768 post_quantum=1`.
+
+Known gap: upstream GnuTLS issue #1828 (a server that lists both hybrid
+and classical groups may pick classical unless FFDHE is also listed) does
+not affect `require-pq-kex`, because only hybrid groups are listed. It is
+why "prefer PQ but allow classical" is not offered as a mode yet.
+
+### 2. QMP: expose TLS and post-quantum state
+
+**Effort:** small (2-3 days). **Risk:** low. **Upstreamable:** yes.
+
+Upstream has no way to ask a running QEMU which key exchange a migration
+or VNC client negotiated. `query-migrate` and `query-vnc` report neither
+cipher nor group.
+
+* Add `kex-group` (and TLS protocol version) to the VNC client info in
+  `query-vnc` and to `query-migrate` while a TLS migration is active, from
+  `qcrypto_tls_session_get_kex_group()`.
+* Add `query-tls-capabilities`: GnuTLS version, available hybrid groups,
+  and whether `require-pq-kex` can work. The agent would call it once at
+  VM start and refuse to schedule PQ-required VMs on hosts where it
+  reports none.
+
+*Test:* qtest that starts a TLS migration with `require-pq-kex=on` and
+checks `query-migrate` reports `X25519-MLKEM768`; QMP schema tests;
+`query-tls-capabilities` checked against both CI GnuTLS builds.
+
+### 3. Hardened default profile and reproducible builds
+
+**Effort:** small. **Risk:** low. **Upstreamable:** no (QuantaVirt policy).
+
+Upstream already has every mechanism: `-sandbox` (seccomp), configure
+switches to drop subsystems, `SOURCE_DATE_EPOCH` friendliness. What is
+missing is a fixed QuantaVirt policy:
+
+* Build profile: the CI configuration (two system targets, seccomp,
+  GnuTLS-only crypto, VNC as the only display, no audio, no USB
+  passthrough, no docs) becomes `configs/quantavirt/` plus a packaging
+  script producing a relocatable tree, e.g. `/opt/quantavirt/qemu`.
+* Runtime: the agent always passes
+  `-sandbox on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny`
+  and `-nodefaults`. This needs no QEMU change.
+* Reproducibility: a CI job builds twice in different directories with
+  `SOURCE_DATE_EPOCH` set and compares the binaries; the release job
+  publishes the build manifest and checksums. Debian already builds QEMU
+  reproducibly, so this is mostly pinning the toolchain (container image
+  by digest) and the GnuTLS/leancrypto/nettle versions.
+
+*Test:* the double-build comparison job; a qtest-style smoke test that
+runs the agent's exact command line with `-sandbox` and boots to the
+firmware.
+
+### 4. Verified boot images: fd-passing for `-kernel`/`-initrd`/firmware
+
+**Effort:** small-medium. **Risk:** low. **Upstreamable:** yes (the
+fd-passing part).
+
+The idea "ML-DSA check of `-kernel`/`-initrd`/firmware inside QEMU" was
+reshaped. QEMU has no image signature checking, and upstream would not
+take a QuantaVirt signature format into the loader. Checking signatures in
+the agent instead leaves a race: the file can be replaced between the
+agent's check and QEMU's `open()`. QEMU already supports passing
+pre-opened file descriptors (`-add-fd`, `/dev/fdset/N` through
+`qemu_open()`), but the boot loaders do not use it:
+`hw/core/loader.c` (`load_image_size()`, `load_elf()` and friends) and
+`hw/i386/x86-common.c` (`fopen(kernel_filename)`) call plain
+`open()`/`fopen()`.
+
+* Switch those loaders to `qemu_open()` so `-kernel /dev/fdset/1` works.
+* The agent opens the kernel/initrd/firmware, verifies the bytes it read
+  against an ML-DSA-65 signature (QuantaVirt's manifest format, same as
+  its secure-boot manifests), then passes the same fd with `-add-fd`, so
+  QEMU loads exactly the verified bytes.
+* Optional later: a `-object image-verifier` that does the check inside
+  QEMU for deployments without the agent.
+
+*Test:* qtest booting a tiny kernel from `/dev/fdset`; agent integration
+test that tampers with the file after verification and shows QEMU still
+loads the verified bytes.
+
+### 5. ML-KEM-wrapped secrets for disk encryption keys
+
+**Effort:** medium. **Risk:** medium. **Upstreamable:** maybe.
+
+Reshaped from "an ML-KEM key slot for the LUKS driver". QEMU's LUKS
+driver (`crypto/block-luks.c`) is compatible with cryptsetup, and its data
+encryption (AES-256-XTS) is symmetric, so it is not what quantum computers
+threaten. What is exposed is how the passphrase reaches QEMU. Today that
+is a `secret` object, given inline, from a file, from the kernel keyring
+(`secret_keyring`), or AES-256-CBC encrypted under another secret. Adding
+an ML-KEM key slot to the on-disk format would break cryptsetup
+compatibility for no gain.
+
+* Add a `secret-mlkem` object type (`crypto/secret_mlkem.c`, sibling of
+  `secret_keyring.c`): its data is an ML-KEM-768 ciphertext plus an
+  AEAD-wrapped passphrase; QEMU decapsulates with a private key from a
+  file or keyring and hands the passphrase to LUKS as any secret does.
+  QuantaCenter wraps per-VM disk keys to each host's ML-KEM public key, so
+  disk keys never cross the network or sit on disk in the clear.
+* Needs an ML-KEM API in QEMU's crypto layer. GnuTLS 3.8.10+ uses ML-KEM
+  internally but its public API for raw KEM operations is to be
+  confirmed; linking leancrypto directly behind a `crypto/kem.c`
+  abstraction is the fallback.
+
+*Test:* unit test round-tripping a wrapped secret; `test-crypto-block`
+variant opening a LUKS image with a `secret-mlkem` passphrase; a
+wrong-key test that must fail.
+
+### 6. QuantaVNC post-quantum security types in QEMU's VNC server
+
+**Effort:** large. **Risk:** medium. **Upstreamable:** unlikely.
+
+Most of the benefit already arrives with item 1. QEMU's VNC server speaks
+VeNCrypt (`ui/vnc-auth-vencrypt.c`), and with `require-pq-kex=on` its TLS
+is post-quantum. QuantaVNC's PQTLS/PQX509 types use the same idea, so a
+QuantaVNC viewer linked against a PQ-capable GnuTLS can connect over
+VeNCrypt X509 today (to be confirmed by an interop test).
+
+What remains is QuantaVNC's non-TLS `PQKEM*` types (ML-KEM + X25519 in
+the RFB handshake, ML-DSA server signatures, AES-256-EAX framing). Porting
+them means a new auth module beside `vnc-auth-vencrypt.c`, ML-DSA and
+ML-KEM primitives in QEMU's crypto layer (see item 5), and EAX mode, which
+QEMU's cipher API does not have (it offers ECB, CBC, XTS, CTR).
+
+*Test:* interop test in CI with the QuantaVNC viewer in a headless mode
+against `qemu-system-x86_64 -vnc`, for both VeNCrypt X509 + PQ TLS and the
+PQKEM types; downgrade test (server requires PQ, client offers classical
+only, connection refused).
+
+### 7. Post-quantum virtio-crypto for guests, then QUAC 100
+
+**Effort:** large. **Risk:** high. **Upstreamable:** only after a virtio
+spec change.
+
+QEMU has virtio-crypto (`hw/virtio/virtio-crypto.c`) with backends
+`cryptodev-builtin`, `cryptodev-lkcf` and `cryptodev-vhost-user`, and its
+asymmetric service supports RSA only
+(`include/standard-headers/linux/virtio_crypto.h`:
+`VIRTIO_CRYPTO_AKCIPHER_RSA`, `VIRTIO_CRYPTO_AKCIPHER_DSA` reserved). ML-KEM
+is a KEM, not an akcipher, and ML-DSA/SLH-DSA are signature-only, so this
+needs new virtio-crypto services and algorithm IDs (a virtio TC spec
+change), a Linux guest driver, and QEMU backends.
+
+* Start with a `cryptodev-builtin` PQ backend behind experimental IDs,
+  plus a guest driver patch, kept here.
+* QUAC 100 hardware acceleration then plugs in as another cryptodev
+  backend (or via `cryptodev-vhost-user` to a host daemon that owns the
+  card), without guest changes.
+
+*Test:* a guest kernel module test suite run under qtest/avocado
+(KAT vectors for ML-KEM-768, ML-DSA-65, SLH-DSA), and a backend unit
+test with the same vectors on the host.
+
+### Not pursued
+
+* "Required PQ TLS" as an upstream default: it would break every
+  existing deployment on distro GnuTLS, so it stays an explicit
+  per-credentials opt-in. QuantaVirt turns it on from the agent.
+* A "prefer PQ" mode: blocked by GnuTLS issue #1828 (see item 1).
+
+## How the QuantaVirt agent should use this build
+
+* Prefer this QEMU: look for `qemu-system-x86_64` under the QuantaVirt
+  install prefix (for example `/opt/quantavirt/qemu/bin`) or a configured
+  path before falling back to `PATH`, and probe it with
+  `qemu-system-x86_64 -object tls-creds-x509,help`. The property
+  `require-pq-kex` is listed only by this build.
+* VNC: today the agent starts `-vnc :N` without TLS. With this build it
+  should create `tls-creds-x509,...,require-pq-kex=on` and start
+  `-vnc :N,tls-creds=...` (VeNCrypt X509) for QuantaVNC viewers.
+* Migration: the agent already tunnels migration through its own rustls
+  X25519MLKEM768 tunnel and keeps QEMU on a local socket. QEMU's own
+  `tls-creds` + `require-pq-kex` on the migration channel adds a second,
+  independent PQ layer if wanted.
+
+## CI
+
+`.github/workflows/quantavirt-ci.yml` builds the hardened configuration on
+ubuntu-24.04 twice: against the distro GnuTLS 3.8.3, and against GnuTLS
+3.8.14 + leancrypto 1.9.1 built from source and cached. Each build runs
+`make check-unit`, the PQ TLS unit test in verbose mode, the migration TLS
+qtests (`--full`, TLS paths only), and, for the PQ build, the end-to-end
+chardev check. Actions are pinned by commit SHA. Upstream's
+`repo-lockdown` workflow, which closes every pull request with a "this is
+a read-only mirror" comment, is removed on this branch.
