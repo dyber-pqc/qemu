@@ -25,6 +25,7 @@
 #include "crypto/tlscredsanon.h"
 #include "crypto/tlscredspsk.h"
 #include "crypto/tlscredsx509.h"
+#include "crypto/tlspq.h"
 #include "qapi/error.h"
 #include "authz/base.h"
 #include "tlscredspriv.h"
@@ -47,6 +48,7 @@ struct QCryptoTLSSession {
     QCryptoTLSSessionReadFunc readFunc;
     void *opaque;
     char *peername;
+    char *kexGroup;
 
     /*
      * Allow concurrent reads and writes, so track
@@ -78,6 +80,7 @@ qcrypto_tls_session_free(QCryptoTLSSession *session)
     gnutls_deinit(session->handle);
     g_free(session->hostname);
     g_free(session->peername);
+    g_free(session->kexGroup);
     g_free(session->authzid);
     qcrypto_tls_creds_box_unref(session->credsbox);
     object_unref(OBJECT(session->creds));
@@ -201,6 +204,21 @@ qcrypto_tls_session_new(QCryptoTLSCreds *creds,
     }
 
     prio = qcrypto_tls_creds_get_priority(creds);
+    if (creds->requirePQKex) {
+        char *pqprio;
+
+        if (object_dynamic_cast(OBJECT(creds), TYPE_QCRYPTO_TLS_CREDS_ANON)) {
+            error_setg(errp, "post-quantum TLS key exchange requires TLS 1.3, "
+                       "which has no anonymous credentials mode");
+            goto error;
+        }
+        pqprio = qcrypto_tls_pq_kex_priority(prio, errp);
+        if (!pqprio) {
+            goto error;
+        }
+        g_free(prio);
+        prio = pqprio;
+    }
     ret = gnutls_priority_set_direct(session->handle, prio, NULL);
     if (ret < 0) {
         error_setg(errp, "Unable to set TLS session priority %s: %s",
@@ -553,6 +571,40 @@ qcrypto_tls_session_check_pending(QCryptoTLSSession *session)
 }
 
 
+/*
+ * QuantaVirt: record the negotiated key exchange group, and refuse the
+ * session if the credentials require a post-quantum hybrid group but
+ * the peer got us to agree on anything else.  The priority string set
+ * up in qcrypto_tls_session_new() should already make that impossible;
+ * this check does not depend on it.
+ */
+static int
+qcrypto_tls_session_check_kex(QCryptoTLSSession *session,
+                              Error **errp)
+{
+    gnutls_group_t group = gnutls_group_get(session->handle);
+    const char *name = group ? gnutls_group_get_name(group) : NULL;
+    bool pq = qcrypto_tls_pq_kex_is_hybrid_group(name);
+
+    g_free(session->kexGroup);
+    session->kexGroup = g_strdup(name);
+
+    trace_qcrypto_tls_session_kex(session, name ? name : "<none>",
+                                  gnutls_protocol_get_version(session->handle),
+                                  pq, session->creds->requirePQKex);
+
+    if (session->creds->requirePQKex && !pq) {
+        error_setg(errp, "TLS peer negotiated %s%s key exchange, but "
+                   "credentials '%s' require a post-quantum hybrid group",
+                   name ? "the classical " : "no ", name ? name : "(EC)DHE",
+                   object_get_canonical_path_component(
+                       OBJECT(session->creds)) ?: "<anonymous>");
+        return -1;
+    }
+    return 0;
+}
+
+
 int
 qcrypto_tls_session_handshake(QCryptoTLSSession *session,
                               Error **errp)
@@ -589,6 +641,10 @@ qcrypto_tls_session_handshake(QCryptoTLSSession *session,
             session->lockEnabled = true;
         }
 #endif
+
+        if (qcrypto_tls_session_check_kex(session, errp) < 0) {
+            return -1;
+        }
 
         session->handshakeComplete = true;
         return QCRYPTO_TLS_HANDSHAKE_COMPLETE;
@@ -684,6 +740,13 @@ qcrypto_tls_session_get_peer_name(QCryptoTLSSession *session)
         return g_strdup(session->peername);
     }
     return NULL;
+}
+
+
+char *
+qcrypto_tls_session_get_kex_group(QCryptoTLSSession *session)
+{
+    return g_strdup(session->kexGroup);
 }
 
 
@@ -786,6 +849,13 @@ qcrypto_tls_session_get_key_size(QCryptoTLSSession *sess,
 
 char *
 qcrypto_tls_session_get_peer_name(QCryptoTLSSession *sess)
+{
+    return NULL;
+}
+
+
+char *
+qcrypto_tls_session_get_kex_group(QCryptoTLSSession *sess)
 {
     return NULL;
 }

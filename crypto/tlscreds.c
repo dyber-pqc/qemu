@@ -192,6 +192,27 @@ qcrypto_tls_creds_prop_get_priority(Object *obj,
 
 
 static void
+qcrypto_tls_creds_prop_set_require_pq_kex(Object *obj,
+                                          bool value,
+                                          Error **errp G_GNUC_UNUSED)
+{
+    QCryptoTLSCreds *creds = QCRYPTO_TLS_CREDS(obj);
+
+    creds->requirePQKex = value;
+}
+
+
+static bool
+qcrypto_tls_creds_prop_get_require_pq_kex(Object *obj,
+                                          Error **errp G_GNUC_UNUSED)
+{
+    QCryptoTLSCreds *creds = QCRYPTO_TLS_CREDS(obj);
+
+    return creds->requirePQKex;
+}
+
+
+static void
 qcrypto_tls_creds_prop_set_endpoint(Object *obj,
                                     int value,
                                     Error **errp G_GNUC_UNUSED)
@@ -229,6 +250,9 @@ qcrypto_tls_creds_class_init(ObjectClass *oc, const void *data)
     object_class_property_add_str(oc, "priority",
                                   qcrypto_tls_creds_prop_get_priority,
                                   qcrypto_tls_creds_prop_set_priority);
+    object_class_property_add_bool(oc, "require-pq-kex",
+                                   qcrypto_tls_creds_prop_get_require_pq_kex,
+                                   qcrypto_tls_creds_prop_set_require_pq_kex);
 }
 
 
