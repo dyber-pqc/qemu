@@ -54,9 +54,12 @@ take later or never.
   git push --force-with-lease origin quantavirt
   ```
 
-  Before force-pushing, tag the old head `quantavirt-vOLD.Y.Z` so that
-  every QuantaVirt release stays reproducible from a tag. Update the
-  "currently starts at" line above in the same push.
+  Release tags are `quantavirt-vX.Y.Z-N`: the upstream release the
+  series sits on, then N counting QuantaVirt releases on that base
+  (`quantavirt-v11.1.4-1`, `quantavirt-v11.1.4-2`, ...). Tags are never
+  moved or deleted, so every release stays reproducible from its tag
+  after the branch is rebased. Update the "currently starts at" line
+  above in the same push as the rebase.
 * Stable point releases (vX.Y.1, vX.Y.2, ...) carry security fixes, so
   rebase onto them promptly. Move to a new major release once its `.1` or
   `.2` is out.
