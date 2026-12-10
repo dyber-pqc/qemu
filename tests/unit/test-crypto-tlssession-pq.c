@@ -41,6 +41,9 @@
     "NORMAL:-GROUP-ALL:+GROUP-X25519:+GROUP-SECP256R1:+GROUP-SECP384R1"
 /* A peer that cannot do TLS 1.3 at all */
 #define PRIO_TLS12 "NORMAL:-VERS-ALL:+VERS-TLS1.2"
+/* A peer that only offers pure ML-KEM, with no classical half */
+#define PRIO_PURE_MLKEM \
+    "NORMAL:-VERS-ALL:+VERS-TLS1.3:-GROUP-ALL:+GROUP-MLKEM768"
 
 static ssize_t
 testWrite(const void *buf, size_t len, void *opaque, Error **errp)
@@ -92,6 +95,8 @@ typedef struct {
     /* Client offers the first hybrid group and classical X25519 */
     bool client_mixed;
     bool expect_success;
+    /* Skip unless GnuTLS knows this group */
+    const char *need_group;
 } PQTestData;
 
 static QCryptoTLSCreds *
@@ -173,6 +178,20 @@ test_run_handshake(QCryptoTLSSession *serverSess,
     return true;
 }
 
+static bool library_has_group(const char *want)
+{
+    const gnutls_group_t *groups = gnutls_group_list();
+    size_t i;
+
+    for (i = 0; groups && groups[i]; i++) {
+        const char *name = gnutls_group_get_name(groups[i]);
+        if (name && g_str_equal(name, want)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static bool test_skip_unless_available(void)
 {
     if (!qcrypto_tls_pq_kex_available()) {
@@ -194,6 +213,10 @@ static void test_pq_session(const void *opaque)
 
     if ((data->server_require || data->client_require ||
          data->client_mixed) && test_skip_unless_available()) {
+        return;
+    }
+    if (data->need_group && !library_has_group(data->need_group)) {
+        g_test_skip("GnuTLS does not offer the group this test needs");
         return;
     }
 
@@ -314,6 +337,8 @@ static void test_pq_groups(void)
     g_assert_true(qcrypto_tls_pq_kex_is_hybrid_group("X25519-MLKEM768"));
     g_assert_true(qcrypto_tls_pq_kex_is_hybrid_group("SECP384R1-MLKEM1024"));
     g_assert_false(qcrypto_tls_pq_kex_is_hybrid_group("X25519"));
+    g_assert_false(qcrypto_tls_pq_kex_is_hybrid_group("MLKEM768"));
+    g_assert_false(qcrypto_tls_pq_kex_is_hybrid_group("MLKEM1024"));
     g_assert_false(qcrypto_tls_pq_kex_is_hybrid_group("FFDHE2048"));
     g_assert_false(qcrypto_tls_pq_kex_is_hybrid_group(NULL));
 }
@@ -389,6 +414,10 @@ int main(int argc, char **argv)
              "NORMAL", true, PRIO_TLS12, false, false, false);
     ADD_TEST("x509/client-require-server-tls12", CREDS_X509,
              PRIO_TLS12, false, "NORMAL", true, false, false);
+    /* Pure ML-KEM (no classical half) is not accepted as hybrid */
+    ADD_TEST("x509/server-require-client-pure-mlkem", CREDS_X509,
+             "NORMAL", true, PRIO_PURE_MLKEM, false, false, false,
+             "MLKEM768");
     /* PSK: psk_dhe_ke over a hybrid group; psk_ke-only peer refused */
     ADD_TEST("psk/both-require", CREDS_PSK,
              "NORMAL", true, "NORMAL", true, false, true);
