@@ -277,12 +277,13 @@ def gnutls_cli_client(cli, port, cafile, priority, qemu):
             completed = True
             break
     group = qemu.wait_kex_group() if completed else None
-    proc.stdin.close()
+    proc.stdin.close()                  # gnutls-cli sends close_notify
     try:
-        rest, _ = proc.communicate(timeout=10)
-        output += rest or b''
+        proc.wait(timeout=10)
     except subprocess.TimeoutExpired:
         proc.kill()
+        proc.wait()
+    output += proc.stdout.read() or b''
     killer.cancel()
     stop.set()
     t.join()
