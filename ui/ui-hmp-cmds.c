@@ -132,6 +132,10 @@ static void hmp_info_vnc_clients(Monitor *mon, VncClientInfoList *client)
                        cinfo->x509_dname ?: "none");
         monitor_printf(mon, "    sasl_username: %s\n",
                        cinfo->sasl_username ?: "none");
+        if (cinfo->tls_kex_group) {
+            monitor_printf(mon, "    tls_kex_group: %s\n",
+                           cinfo->tls_kex_group);
+        }
 
         client = client->next;
     }

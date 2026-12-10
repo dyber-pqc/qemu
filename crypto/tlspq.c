@@ -9,6 +9,7 @@
 #include "qemu/osdep.h"
 #include "qapi/error.h"
 #include "crypto/tlspq.h"
+#include "qapi/qapi-commands-crypto.h"
 
 #ifdef CONFIG_GNUTLS
 #include <gnutls/gnutls.h>
@@ -135,4 +136,23 @@ bool qcrypto_tls_pq_kex_available(void)
     g_auto(GStrv) groups = qcrypto_tls_pq_kex_groups();
 
     return groups[0] != NULL;
+}
+
+TlsCapabilities *qmp_query_tls_capabilities(Error **errp)
+{
+    TlsCapabilities *caps = g_new0(TlsCapabilities, 1);
+    g_auto(GStrv) groups = qcrypto_tls_pq_kex_groups();
+    strList **tail = &caps->pq_kex_groups;
+    size_t i;
+
+#ifdef CONFIG_GNUTLS
+    caps->library_version = g_strdup(gnutls_check_version(NULL));
+#else
+    caps->library_version = g_strdup("");
+#endif
+    for (i = 0; groups[i]; i++) {
+        QAPI_LIST_APPEND(tail, g_strdup(groups[i]));
+    }
+    caps->pq_kex_available = groups[0] != NULL;
+    return caps;
 }

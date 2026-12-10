@@ -16,6 +16,7 @@
 #include "migration/framework.h"
 #include "migration/migration-qmp.h"
 #include "migration/migration-util.h"
+#include "qobject/qdict.h"
 
 #include "tests/unit/crypto-tls-psk-helpers.h"
 #include <gnutls/gnutls.h>
@@ -781,6 +782,29 @@ migrate_hook_start_tls_psk_pq_classical_src(QTestState *from,
         "NORMAL:-GROUP-ALL:+GROUP-X25519:+GROUP-SECP256R1", true);
 }
 
+/* query-migrate must report the hybrid group on both ends */
+static void
+migrate_hook_end_tls_psk_pq_require(QTestState *from,
+                                    QTestState *to,
+                                    void *opaque)
+{
+    QTestState *who[] = { from, to };
+    size_t i;
+
+    for (i = 0; i < G_N_ELEMENTS(who); i++) {
+        QDict *rsp = migrate_query(who[i]);
+        const char *group = qdict_get_try_str(rsp, "tls-kex-group");
+
+        g_test_message("%s: tls-kex-group=%s", i ? "destination" : "source",
+                       group ? group : "<absent>");
+        g_assert_nonnull(group);
+        g_assert_nonnull(strstr(group, "-MLKEM"));
+        qobject_unref(rsp);
+    }
+
+    migrate_hook_end_tls_psk(from, to, opaque);
+}
+
 static void test_precopy_tcp_tls_psk_pq_require(char *name,
                                                 MigrateCommon *args)
 {
@@ -789,7 +813,7 @@ static void test_precopy_tcp_tls_psk_pq_require(char *name,
         return;
     }
     args->start_hook = migrate_hook_start_tls_psk_pq_require;
-    args->end_hook = migrate_hook_end_tls_psk;
+    args->end_hook = migrate_hook_end_tls_psk_pq_require;
 
     test_precopy_common(args);
 }

@@ -516,11 +516,17 @@
 # @sasl_username: If SASL authentication is in use, the SASL username
 #     used for authentication.
 #
+# @tls-kex-group: If the client uses TLS, the key exchange group that
+#     was negotiated, for example "X25519-MLKEM768" (post-quantum
+#     hybrid) or "X25519" (classical).  QuantaVirt extension.
+#     (Since 11.1)
+#
 # Since: 0.14
 ##
 { 'struct': 'VncClientInfo',
   'base': 'VncBasicInfo',
-  'data': { '*x509_dname': 'str', '*sasl_username': 'str' },
+  'data': { '*x509_dname': 'str', '*sasl_username': 'str',
+            '*tls-kex-group': 'str' },
   'if': 'CONFIG_VNC' }
 
 ##

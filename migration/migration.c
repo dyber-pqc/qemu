@@ -1224,6 +1224,10 @@ static void fill_source_migration_info(MigrationInfo *info)
         break;
     }
     info->status = state;
+    if (s->tls_kex_group) {
+        g_free(info->tls_kex_group);
+        info->tls_kex_group = g_strdup(s->tls_kex_group);
+    }
 
     QEMU_LOCK_GUARD(&s->error_mutex);
     if (s->error) {
@@ -1263,6 +1267,7 @@ static void fill_destination_migration_info(MigrationInfo *info)
         return;
     }
     info->status = mis->state;
+    info->tls_kex_group = g_strdup(mis->tls_kex_group);
 
     if (!info->error_desc) {
         MigrationState *s = migrate_get_current();
@@ -1692,6 +1697,7 @@ int migrate_init(MigrationState *s, Error **errp)
      */
     s->to_dst_file = NULL;
     s->state = MIGRATION_STATUS_NONE;
+    g_clear_pointer(&s->tls_kex_group, g_free);
     s->rp_state.from_dst_file = NULL;
     s->mbps = 0.0;
     s->pages_per_second = 0.0;

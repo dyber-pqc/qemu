@@ -510,6 +510,48 @@
             '*require-pq-kex': 'bool' } }
 
 ##
+# @TlsCapabilities:
+#
+# Post-quantum key exchange support of the TLS library QEMU is running
+# with.  This is a QuantaVirt extension.
+#
+# @library-version: version of the GnuTLS library in use, or an empty
+#     string if QEMU was built without TLS support
+#
+# @pq-kex-groups: the post-quantum hybrid (ML-KEM based) key exchange
+#     groups the library offers, most preferred first
+#
+# @pq-kex-available: true if @pq-kex-groups is not empty, so TLS
+#     credentials with @require-pq-kex can be used
+#
+# Since: 11.1
+##
+{ 'struct': 'TlsCapabilities',
+  'data': { 'library-version': 'str',
+            'pq-kex-groups': ['str'],
+            'pq-kex-available': 'bool' } }
+
+##
+# @query-tls-capabilities:
+#
+# Report whether QEMU's TLS library can negotiate post-quantum hybrid
+# key exchange, as required by TLS credentials with @require-pq-kex.
+# This is a QuantaVirt extension.
+#
+# Since: 11.1
+#
+# .. qmp-example::
+#
+#     -> { "execute": "query-tls-capabilities" }
+#     <- { "return": { "library-version": "3.8.14",
+#                      "pq-kex-groups": [ "X25519-MLKEM768",
+#                                         "SECP256R1-MLKEM768",
+#                                         "SECP384R1-MLKEM1024" ],
+#                      "pq-kex-available": true } }
+##
+{ 'command': 'query-tls-capabilities', 'returns': 'TlsCapabilities' }
+
+##
 # @TlsCredsAnonProperties:
 #
 # Properties for tls-creds-anon objects.

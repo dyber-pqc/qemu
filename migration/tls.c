@@ -24,6 +24,8 @@
 #include "tls.h"
 #include "options.h"
 #include "crypto/tlscreds.h"
+#include "crypto/tlssession.h"
+#include "io/channel-tls.h"
 #include "qemu/error-report.h"
 #include "qapi/error.h"
 #include "trace.h"
@@ -55,6 +57,15 @@ migration_tls_get_creds(QCryptoTLSCredsEndpoint endpoint, Error **errp)
 }
 
 
+/* QuantaVirt: remember the negotiated key exchange for query-migrate */
+static char *migration_tls_kex_group(QIOChannel *ioc)
+{
+    QCryptoTLSSession *session =
+        qio_channel_tls_get_session(QIO_CHANNEL_TLS(ioc));
+
+    return session ? qcrypto_tls_session_get_kex_group(session) : NULL;
+}
+
 static void migration_tls_incoming_handshake(QIOTask *task,
                                              gpointer opaque)
 {
@@ -65,7 +76,11 @@ static void migration_tls_incoming_handshake(QIOTask *task,
         trace_migration_tls_incoming_handshake_error(error_get_pretty(err));
         error_report_err(err);
     } else {
+        MigrationIncomingState *mis = migration_incoming_get_current();
+
         trace_migration_tls_incoming_handshake_complete();
+        g_free(mis->tls_kex_group);
+        mis->tls_kex_group = migration_tls_kex_group(ioc);
         migration_channel_process_incoming(ioc);
     }
     object_unref(OBJECT(ioc));
@@ -114,6 +129,8 @@ static void migration_tls_outgoing_handshake(QIOTask *task,
     }
 
     trace_migration_tls_outgoing_handshake_complete();
+    g_free(s->tls_kex_group);
+    s->tls_kex_group = migration_tls_kex_group(ioc);
     migration_channel_connect_outgoing(s, ioc);
 }
 

@@ -34,6 +34,9 @@ qtests_generic = [
 if enable_modules
   qtests_generic += [ 'modules-test' ]
 endif
+if gnutls.found()
+  qtests_generic += [ 'quantavirt-tls-test' ]
+endif
 
 qtests_pci = \
   (config_all_devices.has_key('CONFIG_VGA') ? ['display-vga-test'] : []) +                  \
@@ -416,6 +419,7 @@ qtests = {
   'virtio-net-failover': test_migration_files,
   'vmgenid-test': files('boot-sector.c', 'acpi-utils.c'),
   'netdev-socket': files('netdev-socket.c', '../unit/socket-helpers.c'),
+  'quantavirt-tls-test': [gnutls],
 }
 
 if vnc.found()
