@@ -31,6 +31,7 @@ QUANTAVIRT_CONFIGURE_OPTS=(
     --enable-gnutls
     --disable-nettle
     --disable-gcrypt
+    --enable-pixman
     --enable-vnc
     --enable-slirp
     --enable-rbd
@@ -65,17 +66,20 @@ NETTLE_URL="https://ftp.gnu.org/gnu/nettle/nettle-${NETTLE_VERSION}.tar.gz"
 NETTLE_SHA256=fe9ff51cb1f2abb5e65a6b8c10a92da0ab5ab6eaf26e7fc2b675c45f1fb519b5
 
 LEANCRYPTO_VERSION=1.9.1
-LEANCRYPTO_URL="https://github.com/smuellerDD/leancrypto/archive/refs/tags/v${LEANCRYPTO_VERSION}.tar.gz"
+LEANCRYPTO_URL="https://github.com/smuellerDD/leancrypto/archive/refs/tags"
+LEANCRYPTO_URL+="/v${LEANCRYPTO_VERSION}.tar.gz"
 LEANCRYPTO_SHA256=c3fe73e0e164d69e8c88c64b1649513f8e4f41c2f541614a9c4298f6368aa194
 
 GNUTLS_VERSION=3.8.14
-GNUTLS_URL="https://www.gnupg.org/ftp/gcrypt/gnutls/v3.8/gnutls-${GNUTLS_VERSION}.tar.xz"
+GNUTLS_URL="https://www.gnupg.org/ftp/gcrypt/gnutls/v3.8"
+GNUTLS_URL+="/gnutls-${GNUTLS_VERSION}.tar.xz"
 GNUTLS_SHA256=7e2d258071f5db9620aa7ff34259331d004f7beafa3eb18560cfaf60acfbf02a
 
 # Build environment for release packages: the container image, pinned by
 # digest, and the Ubuntu archive snapshot apt installs from, so two
 # builds of the same commit see the same compiler and libraries.
-QUANTAVIRT_BUILD_IMAGE="ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391"
+QUANTAVIRT_BUILD_IMAGE="ubuntu:24.04@sha256:"
+QUANTAVIRT_BUILD_IMAGE+="168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391"
 QUANTAVIRT_APT_SNAPSHOT=20261201T000000Z
 
 # Installation prefix inside the package.  The tree is relocatable: the
