@@ -1,7 +1,7 @@
 # QuantaVirt QEMU CI
 #
-# Builds the minimal hardened QuantaVirt configuration and runs the unit
-# tests plus the qtests for code QuantaVirt changes, twice:
+# Builds the QuantaVirt profile (configs/quantavirt/profile.sh) and runs the
+# unit tests plus the qtests for code QuantaVirt changes, twice:
 #
 #  - against Ubuntu 24.04's own GnuTLS (3.8.3, no post-quantum groups):
 #    require-pq-kex must refuse to create sessions;
@@ -31,28 +31,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Minimal hardened configuration: two system targets, seccomp sandbox,
-  # GnuTLS as the only crypto backend, VNC as the only display, no audio.
-  QEMU_CONFIGURE_FLAGS: >-
-    --target-list=x86_64-softmmu,aarch64-softmmu
-    --enable-seccomp
-    --enable-gnutls --disable-nettle --disable-gcrypt
-    --enable-vnc --disable-vnc-sasl --disable-vnc-jpeg --disable-png
-    --disable-gtk --disable-sdl --disable-sdl-image --disable-vte
-    --disable-spice --disable-spice-protocol --disable-opengl
-    --disable-virglrenderer --disable-curses --disable-cocoa
-    --disable-dbus-display --disable-brlapi --disable-xkbcommon
-    --audio-drv-list=
-    --disable-alsa --disable-pa --disable-pipewire --disable-jack
-    --disable-oss --disable-sndio
-    --disable-libusb --disable-usb-redir --disable-smartcard
-    --disable-docs --disable-rust
-  NETTLE_VERSION: 3.10.2
-  LEANCRYPTO_VERSION: 1.9.1
-  GNUTLS_VERSION: 3.8.14
+  # The build configuration, dependency versions and package lists live in
+  # configs/quantavirt/profile.sh, shared with the release package build.
   PQTLS_PREFIX: /opt/pqtls
-  # Keep in step with the three versions above
-  PQTLS_CACHE_KEY: pqtls-ubuntu-24.04-nettle3.10.2-leancrypto1.9.1-gnutls3.8.14-v1
 
 jobs:
   build-test:
@@ -78,12 +59,13 @@ jobs:
 
       - name: Install build dependencies
         run: |
+          . configs/quantavirt/profile.sh
           sudo apt-get update
+          # The profile's build packages, plus the distro GnuTLS (the
+          # distro job builds against it) and test tools.
           sudo apt-get install -y --no-install-recommends \
-            build-essential ninja-build python3-venv pkg-config git ccache \
-            flex bison libglib2.0-dev libpixman-1-dev libfdt-dev zlib1g-dev \
-            libseccomp-dev libtasn1-6-dev libgnutls28-dev gnutls-bin \
-            libgmp-dev m4 meson libunistring-dev
+            "${QUANTAVIRT_BUILD_PACKAGES[@]}" \
+            ccache libgnutls28-dev gnutls-bin libunistring-dev
 
       - name: Prepare post-quantum GnuTLS prefix
         if: matrix.pqtls
@@ -99,47 +81,18 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.PQTLS_PREFIX }}
-          key: ${{ env.PQTLS_CACHE_KEY }}
+          key: pqtls-ubuntu-24.04-${{ hashFiles('scripts/quantavirt/build-pqtls.sh', 'configs/quantavirt/profile.sh') }}
 
       - name: Build nettle, leancrypto and GnuTLS
         if: matrix.pqtls && steps.pqtls-cache.outputs.cache-hit != 'true'
-        run: |
-          set -eux
-          src=$(mktemp -d)
-          cd "$src"
-          curl -fsSLO "https://ftp.gnu.org/gnu/nettle/nettle-${NETTLE_VERSION}.tar.gz"
-          curl -fsSLO "https://github.com/smuellerDD/leancrypto/archive/refs/tags/v${LEANCRYPTO_VERSION}.tar.gz"
-          curl -fsSLO "https://www.gnupg.org/ftp/gcrypt/gnutls/v3.8/gnutls-${GNUTLS_VERSION}.tar.xz"
-          ls -l
-          tar xf "nettle-${NETTLE_VERSION}.tar.gz"
-          tar xf "v${LEANCRYPTO_VERSION}.tar.gz"
-          tar xf "gnutls-${GNUTLS_VERSION}.tar.xz"
-
-          (cd "nettle-${NETTLE_VERSION}" &&
-           ./configure --prefix="$PQTLS_PREFIX" --libdir="$PQTLS_PREFIX/lib" \
-             --disable-documentation --disable-openssl &&
-           make -j"$(nproc)" && make install)
-
-          (cd "leancrypto-${LEANCRYPTO_VERSION}" &&
-           meson setup build --prefix="$PQTLS_PREFIX" --libdir=lib \
-             --buildtype=release -Dapps=disabled -Dtests=disabled &&
-           meson compile -C build && meson install -C build)
-
-          export PKG_CONFIG_PATH="$PQTLS_PREFIX/lib/pkgconfig"
-          export LDFLAGS="-Wl,-rpath,$PQTLS_PREFIX/lib"
-          (cd "gnutls-${GNUTLS_VERSION}" &&
-           ./configure --prefix="$PQTLS_PREFIX" --libdir="$PQTLS_PREFIX/lib" \
-             --with-leancrypto --without-p11-kit --without-tpm \
-             --without-tpm2 --disable-doc --disable-tests \
-             --disable-guile --without-idn --with-included-unistring &&
-           make -j"$(nproc)" && make install)
+        run: scripts/quantavirt/build-pqtls.sh "$PQTLS_PREFIX"
 
       - name: Save post-quantum GnuTLS
         if: matrix.pqtls && steps.pqtls-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.PQTLS_PREFIX }}
-          key: ${{ env.PQTLS_CACHE_KEY }}
+          key: pqtls-ubuntu-24.04-${{ hashFiles('scripts/quantavirt/build-pqtls.sh', 'configs/quantavirt/profile.sh') }}
 
       - name: Show GnuTLS hybrid groups
         if: matrix.pqtls
@@ -165,8 +118,8 @@ jobs:
             export PKG_CONFIG_PATH="$PQTLS_PREFIX/lib/pkgconfig"
             extra+=("--extra-ldflags=-Wl,-rpath,$PQTLS_PREFIX/lib")
           fi
-          # shellcheck disable=SC2086
-          ../configure $QEMU_CONFIGURE_FLAGS "${extra[@]}" || {
+          . ../configs/quantavirt/profile.sh
+          ../configure "${QUANTAVIRT_CONFIGURE_OPTS[@]}" "${extra[@]}" || {
             cat meson-logs/meson-log.txt | tail -100; exit 1; }
           grep -E "GNUTLS support|seccomp|TLS priority" meson-logs/meson-log.txt | tail -5 || true
 
