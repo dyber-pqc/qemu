@@ -25,6 +25,7 @@
 #include "hw/core/boards.h"
 #include "system/reset.h"
 #include "hw/core/loader.h"
+#include "hw/core/boot-image.h"
 #include "hw/mem/memory-device.h"
 #include "elf.h"
 #include "system/device_tree.h"
@@ -829,7 +830,8 @@ static uint64_t load_aarch64_image(const char *filename, hwaddr mem_base,
         gsize len;
 
         /* Load as raw file otherwise */
-        if (!g_file_get_contents(filename, (char **)&buffer, &len, NULL)) {
+        if (!boot_image_get_contents(filename, (char **)&buffer, &len,
+                                     NULL)) {
             return -1;
         }
         size = len;

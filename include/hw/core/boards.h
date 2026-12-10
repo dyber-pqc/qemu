@@ -413,6 +413,8 @@ struct MachineState {
     char *firmware;
     bool iommu;
     bool suppress_vmdesc;
+    /* QuantaVirt: boot images must be sealed memfds (hw/core/boot-image.c) */
+    bool sealed_boot_images;
     bool enable_graphics;
     ConfidentialGuestSupport *cgs;
     HostMemoryBackend *memdev;

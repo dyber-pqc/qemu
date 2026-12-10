@@ -36,6 +36,12 @@ char *qemu_find_file(QemuFileType type, const char *name)
     const char *subdir;
     char *buf;
 
+    /* A pre-opened file passed with -add-fd: qemu_open() resolves it */
+    if (g_str_has_prefix(name, "/dev/fdset/")) {
+        trace_load_file(name, name);
+        return g_strdup(name);
+    }
+
     /* Try the name as a straight path first */
     if (access(name, R_OK) == 0) {
         trace_load_file(name, name);
@@ -65,6 +71,41 @@ char *qemu_find_file(QemuFileType type, const char *name)
         g_free(buf);
     }
     return NULL;
+}
+
+bool qemu_data_dir_contains(const char *path)
+{
+#ifdef _WIN32
+    return false;
+#else
+    /*
+     * Compare the directory holding the entry, not where a symlink points:
+     * the build tree's pc-bios/ links into the source tree, and installed
+     * firmware may link to distribution packages.
+     */
+    g_autofree char *dir = g_path_get_dirname(path);
+    char *real = realpath(dir, NULL);
+    bool found = false;
+    int i;
+
+    if (!real) {
+        return false;
+    }
+    for (i = 0; i < data_dir_idx && !found; i++) {
+        char *base = realpath(data_dir[i], NULL);
+        size_t len;
+
+        if (!base) {
+            continue;
+        }
+        len = strlen(base);
+        found = strncmp(real, base, len) == 0 &&
+                (real[len] == '\0' || real[len] == '/');
+        free(base);
+    }
+    free(real);
+    return found;
+#endif
 }
 
 void qemu_add_data_dir(char *path)

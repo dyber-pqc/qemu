@@ -2290,3 +2290,56 @@
 # Since: 1.2
 ##
 { 'command': 'query-cpu-definitions', 'returns': ['CpuDefinitionInfo'] }
+
+##
+# @BootImageInfo:
+#
+# A boot image (kernel, initrd, device tree, firmware, option ROM or
+# fw_cfg file) that QEMU loaded for the machine.  QuantaVirt
+# extension.
+#
+# @path: the file name QEMU was given or found, for example
+#     "/dev/fdset/1" for a file descriptor passed with -add-fd
+#
+# @size: size in bytes
+#
+# @sha256: SHA-256 of the image, in lowercase hexadecimal
+#
+# @sealed: whether the image is a memfd sealed against writes,
+#     growing and shrinking, so the bytes QEMU loaded are the bytes
+#     that were hashed and cannot have changed since they were handed
+#     over
+#
+# @qemu-data-dir: whether the image is a file in one of QEMU's own
+#     firmware directories
+#
+# Since: 11.1
+##
+{ 'struct': 'BootImageInfo',
+  'data': { 'path': 'str',
+            'size': 'uint64',
+            'sha256': 'str',
+            'sealed': 'bool',
+            'qemu-data-dir': 'bool' } }
+
+##
+# @query-boot-images:
+#
+# Return the boot images QEMU has loaded, in the order it loaded them.
+# An image opened several times is listed once.  QuantaVirt
+# extension.
+#
+# Since: 11.1
+#
+# .. qmp-example::
+#
+#     -> { "execute": "query-boot-images" }
+#     <- { "return": [
+#            { "path": "/dev/fdset/1", "size": 4096,
+#              "sha256": "6b86b273ff34fce19d6b804eff5a3f57...",
+#              "sealed": true, "qemu-data-dir": false },
+#            { "path": "/usr/share/qemu/pvh.bin", "size": 1536,
+#              "sha256": "d4735e3a265e16eee03f59718b9b5d03...",
+#              "sealed": false, "qemu-data-dir": true } ] }
+##
+{ 'command': 'query-boot-images', 'returns': ['BootImageInfo'] }

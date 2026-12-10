@@ -38,6 +38,7 @@
 
 #include "hw/core/irq.h"
 #include "hw/core/loader.h"
+#include "hw/core/boot-image.h"
 #include "multiboot.h"
 #include "elf.h"
 #include "standard-headers/asm-x86/bootparam.h"
@@ -659,15 +660,16 @@ void x86_load_linux(X86MachineState *x86ms,
     const char *dtb_filename = machine->dtb;
     const char *kernel_cmdline = machine->kernel_cmdline;
     SevKernelLoaderContext sev_load_ctx = {};
+    Error *err = NULL;
 
     /* Align to 16 bytes as a paranoia measure */
     cmdline_size = (strlen(kernel_cmdline) + 16) & ~15;
 
     /* load the kernel header */
-    f = fopen(kernel_filename, "rb");
+    f = boot_image_fopen(kernel_filename, &err);
     if (!f) {
-        fprintf(stderr, "qemu: could not open kernel file '%s': %s\n",
-                kernel_filename, strerror(errno));
+        error_reportf_err(err, "qemu: could not open kernel file '%s': ",
+                          kernel_filename);
         exit(1);
     }
 
@@ -722,12 +724,10 @@ void x86_load_linux(X86MachineState *x86ms,
                 GMappedFile *mapped_file;
                 gsize initrd_size;
                 gchar *initrd_data;
-                GError *gerr = NULL;
 
-                mapped_file = g_mapped_file_new(initrd_filename, false, &gerr);
+                mapped_file = boot_image_map(initrd_filename, &err);
                 if (!mapped_file) {
-                    fprintf(stderr, "qemu: error reading initrd %s: %s\n",
-                            initrd_filename, gerr->message);
+                    error_reportf_err(err, "qemu: error reading initrd: ");
                     exit(1);
                 }
                 x86ms->initrd_mapped_file = mapped_file;
@@ -863,17 +863,15 @@ void x86_load_linux(X86MachineState *x86ms,
         GMappedFile *mapped_file;
         gsize initrd_size;
         gchar *initrd_data;
-        GError *gerr = NULL;
 
         if (protocol < 0x200) {
             fprintf(stderr, "qemu: linux kernel too old to load a ram disk\n");
             exit(1);
         }
 
-        mapped_file = g_mapped_file_new(initrd_filename, false, &gerr);
+        mapped_file = boot_image_map(initrd_filename, &err);
         if (!mapped_file) {
-            fprintf(stderr, "qemu: error reading initrd %s: %s\n",
-                    initrd_filename, gerr->message);
+            error_reportf_err(err, "qemu: error reading initrd: ");
             exit(1);
         }
         x86ms->initrd_mapped_file = mapped_file;

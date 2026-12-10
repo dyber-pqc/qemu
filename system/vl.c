@@ -63,6 +63,7 @@
 #include "hw/acpi/acpi.h"
 #include "hw/xen/xen.h"
 #include "hw/core/loader.h"
+#include "hw/core/boot-image.h"
 #include "monitor/qdev.h"
 #include "net/net.h"
 #include "net/slirp.h"
@@ -1194,10 +1195,8 @@ static int parse_fw_cfg(void *opaque, QemuOpts *opts, Error **errp)
         }
         return 0;
     } else {
-        GError *err = NULL;
-        if (!g_file_get_contents(file, &buf, &size, &err)) {
-            error_setg(errp, "can't load %s: %s", file, err->message);
-            g_error_free(err);
+        if (!boot_image_get_contents(file, &buf, &size, errp)) {
+            error_prepend(errp, "can't load %s: ", file);
             return -1;
         }
     }
