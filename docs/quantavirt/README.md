@@ -192,7 +192,7 @@ offering X25519MLKEM768 is accepted and reported as `X25519-MLKEM768`.
 Still open: the TLS protocol version and cipher next to the group, and
 the group per multifd channel.
 
-### 3. Hardened build profile and reproducible release package (done)
+### 3. Hardened build profile and reproducible release package (in progress)
 
 **Upstreamable:** no (QuantaVirt policy).
 
