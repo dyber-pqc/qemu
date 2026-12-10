@@ -115,6 +115,9 @@ With `require-pq-kex=on`:
   ML-KEM groups the linked GnuTLS offers (X25519-MLKEM768 first, then
   SECP256R1-MLKEM768 and SECP384R1-MLKEM1024). Pure-PSK `psk_ke` handshakes,
   which do no key exchange, are disabled.
+  Pure ML-KEM groups (`MLKEM768`, `MLKEM1024`, which GnuTLS 3.8.10+ also
+  offers) are not accepted: the session must stay at least as strong as
+  classical TLS even if ML-KEM were broken.
 * After the handshake QEMU reads the negotiated group back and refuses the
   session unless it is a hybrid ML-KEM group. This check does not trust
   the priority string.
@@ -132,7 +135,8 @@ GnuTLS requirement: hybrid groups need **GnuTLS 3.8.10 or newer built
 liboqs). QuantaVirt builds link GnuTLS 3.8.14 + leancrypto 1.9.1, as CI
 does.
 
-Tests (all run in CI against both GnuTLS builds):
+Tests (CI runs them against both GnuTLS builds; the handshake cases
+need the post-quantum one and are skipped on the distro build):
 
 * `tests/unit/test-crypto-tlssession-pq.c`: both sides required (hybrid
   group negotiated); server-only required with a client that offers
@@ -149,31 +153,44 @@ Tests (all run in CI against both GnuTLS builds):
   client. Classical and TLS 1.2 clients are refused, an X25519MLKEM768
   client gets through, and QEMU's trace log shows
   `group=X25519-MLKEM768 post_quantum=1`.
+* `tests/quantavirt/vnc-pq-tls.py`: the same for the VNC server over
+  VeNCrypt X509 (see item 2).
 
 Known gap: upstream GnuTLS issue #1828 (a server that lists both hybrid
 and classical groups may pick classical unless FFDHE is also listed) does
 not affect `require-pq-kex`, because only hybrid groups are listed. It is
 why "prefer PQ but allow classical" is not offered as a mode yet.
 
-### 2. QMP: expose TLS and post-quantum state
+### 2. QMP: expose TLS and post-quantum state (done)
 
-**Effort:** small (2-3 days). **Risk:** low. **Upstreamable:** yes.
+**Status: implemented.** **Upstreamable:** yes.
 
 Upstream has no way to ask a running QEMU which key exchange a migration
-or VNC client negotiated. `query-migrate` and `query-vnc` report neither
-cipher nor group.
+or VNC client negotiated: `query-migrate` and `query-vnc` report neither
+cipher nor group. This branch adds:
 
-* Add `kex-group` (and TLS protocol version) to the VNC client info in
-  `query-vnc` and to `query-migrate` while a TLS migration is active, from
-  `qcrypto_tls_session_get_kex_group()`.
-* Add `query-tls-capabilities`: GnuTLS version, available hybrid groups,
-  and whether `require-pq-kex` can work. The agent would call it once at
-  VM start and refuse to schedule PQ-required VMs on hosts where it
-  reports none.
+* `query-tls-capabilities`: the GnuTLS version, the hybrid ML-KEM groups
+  it offers (most preferred first), and `pq-kex-available`. The agent
+  calls it once per host and refuses to place PQ-required VMs on hosts
+  that report `false`.
+* `tls-kex-group` in each `query-vnc` client (and in the VNC client
+  events), plus a `tls_kex_group` line in HMP `info vnc`.
+* `tls-kex-group` in `query-migrate`, on the source once the outgoing
+  TLS handshake completes, and on the destination for the most recent
+  incoming TLS channel.
 
-*Test:* qtest that starts a TLS migration with `require-pq-kex=on` and
-checks `query-migrate` reports `X25519-MLKEM768`; QMP schema tests;
-`query-tls-capabilities` checked against both CI GnuTLS builds.
+*Tests:* `tests/qtest/quantavirt-tls-test.c` checks
+`query-tls-capabilities` against the GnuTLS the test is linked with, and
+checks that `object-add` accepts `require-pq-kex` and `qom-get` reads it
+back, for x86_64 and aarch64. The PQ migration qtest checks that
+`query-migrate` reports an ML-KEM group on both ends.
+`tests/quantavirt/vnc-pq-tls.py` drives the real VNC server: a classical
+VeNCrypt X509 client is accepted with PQ off and shown in `query-vnc`,
+the same client is refused with `require-pq-kex=on`, and `gnutls-cli`
+offering X25519MLKEM768 is accepted and reported as `X25519-MLKEM768`.
+
+Still open: the TLS protocol version and cipher next to the group, and
+the group per multifd channel.
 
 ### 3. Hardened default profile and reproducible builds
 

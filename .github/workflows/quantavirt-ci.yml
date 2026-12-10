@@ -194,15 +194,41 @@ jobs:
           make -j"$(nproc)" tests/qtest/migration-test
           export QTEST_QEMU_BINARY=./qemu-system-x86_64
           export QTEST_QEMU_IMG=./qemu-img
-          ./tests/qtest/migration-test --tap --full \
-            -p /x86_64/migration/precopy/tcp/tls \
-            -p /x86_64/migration/precopy/unix/tls \
-            -p /x86_64/migration/multifd/tcp/tls 2>&1 | tee migration.tap
+          # One process per test: the migration framework does not
+          # support several -p filters in one run.
+          ./tests/qtest/migration-test --full -l > all-tests.txt
+          grep -E '^/x86_64/migration/(precopy|multifd)/(tcp|unix)/tls/' \
+            all-tests.txt > tls-tests.txt
+          cat tls-tests.txt
+          : > migration.tap
+          while read -r t; do
+            ./tests/qtest/migration-test --tap --full -p "$t" 2>&1 |
+              tee -a migration.tap
+          done < tls-tests.txt
           if grep -E "^not ok" migration.tap; then exit 1; fi
+          test "$(grep -cE '^ok ' migration.tap)" -eq "$(wc -l < tls-tests.txt)"
           grep -E "^ok .*/pq-classical-src" migration.tap
           if [ "${{ matrix.pqtls }}" = "true" ]; then
             grep -E "^ok .*/pq-require" migration.tap | grep -v SKIP
           fi
+
+      - name: QMP qtest (query-tls-capabilities, require-pq-kex property)
+        run: |
+          cd build
+          make -j"$(nproc)" tests/qtest/quantavirt-tls-test
+          for arch in x86_64 aarch64; do
+            QTEST_QEMU_BINARY=./qemu-system-$arch \
+              ./tests/qtest/quantavirt-tls-test --tap --verbose
+          done
+
+      - name: End-to-end VNC check (real QEMU, VeNCrypt X509)
+        run: |
+          args=(build/qemu-system-x86_64)
+          if [ "${{ matrix.pqtls }}" = "true" ]; then
+            args+=(--certtool "$PQTLS_PREFIX/bin/certtool"
+                   --gnutls-cli "$PQTLS_PREFIX/bin/gnutls-cli")
+          fi
+          python3 tests/quantavirt/vnc-pq-tls.py "${args[@]}"
 
       - name: End-to-end PQ TLS chardev check (real QEMU + gnutls-cli)
         if: matrix.pqtls
