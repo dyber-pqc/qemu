@@ -303,6 +303,13 @@
 # @remaining: amount of bytes remaining to be migrated system-wide,
 #     includes both RAM and all devices (like VFIO).  (Since 11.1)
 #
+# @tls-kex-group: if the migration channel uses TLS, the key exchange
+#     group negotiated on its main channel, for example
+#     "X25519-MLKEM768" (post-quantum hybrid).  Reported on the source
+#     once the TLS handshake has completed, and on the destination once
+#     an incoming TLS channel has completed its handshake.  QuantaVirt
+#     extension.  (Since 11.1)
+#
 # Features:
 #
 # @unstable: Members @postcopy-latency, @postcopy-vcpu-latency,
@@ -335,7 +342,8 @@
                'type': 'uint64', 'features': [ 'unstable' ] },
            '*socket-address': ['SocketAddress'],
            '*dirty-limit-throttle-time-per-round': 'uint64',
-           '*dirty-limit-ring-full-time': 'uint64'} }
+           '*dirty-limit-ring-full-time': 'uint64',
+           '*tls-kex-group': 'str'} }
 
 ##
 # @query-migrate:

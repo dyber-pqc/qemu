@@ -92,6 +92,11 @@ typedef enum {
 /* State for the incoming migration */
 struct MigrationIncomingState {
     QEMUFile *from_src_file;
+    /*
+     * QuantaVirt: key exchange group negotiated by the most recent
+     * incoming TLS channel, reported by query-migrate.
+     */
+    char *tls_kex_group;
     /* Previously received RAM's RAMBlock pointer */
     RAMBlock *last_recv_block[RAM_CHANNEL_MAX];
     /* A hook to allow cleanup at the end of incoming migration */
@@ -514,6 +519,12 @@ struct MigrationState {
      * This save hostname when out-going migration starts
      */
     char *hostname;
+
+    /*
+     * QuantaVirt: key exchange group negotiated by the outgoing TLS
+     * main channel, reported by query-migrate.
+     */
+    char *tls_kex_group;
 
     /* QEMU_VM_VMDESCRIPTION content filled for all non-iterable devices. */
     JSONWriter *vmdesc;

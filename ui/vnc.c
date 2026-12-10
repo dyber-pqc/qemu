@@ -254,6 +254,8 @@ static void vnc_client_cache_auth(VncState *client)
     if (client->tls) {
         client->info->x509_dname =
             qcrypto_tls_session_get_peer_name(client->tls);
+        client->info->tls_kex_group =
+            qcrypto_tls_session_get_kex_group(client->tls);
     }
 #ifdef CONFIG_VNC_SASL
     if (client->sasl.conn &&
@@ -329,6 +331,7 @@ static VncClientInfo *qmp_query_vnc_client(const VncState *client)
 
     if (client->tls) {
         info->x509_dname = qcrypto_tls_session_get_peer_name(client->tls);
+        info->tls_kex_group = qcrypto_tls_session_get_kex_group(client->tls);
     }
 #ifdef CONFIG_VNC_SASL
     if (client->sasl.conn && client->sasl.username) {
