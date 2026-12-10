@@ -51,6 +51,8 @@ env:
   LEANCRYPTO_VERSION: 1.9.1
   GNUTLS_VERSION: 3.8.14
   PQTLS_PREFIX: /opt/pqtls
+  # Keep in step with the three versions above
+  PQTLS_CACHE_KEY: pqtls-ubuntu-24.04-nettle3.10.2-leancrypto1.9.1-gnutls3.8.14-v1
 
 jobs:
   build-test:
@@ -89,13 +91,15 @@ jobs:
           sudo mkdir -p "$PQTLS_PREFIX"
           sudo chown "$(id -u):$(id -g)" "$PQTLS_PREFIX"
 
-      - name: Cache post-quantum GnuTLS
+      # Restore and save are separate steps so the caches are kept even
+      # when a later test step fails.
+      - name: Restore post-quantum GnuTLS
         if: matrix.pqtls
         id: pqtls-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.PQTLS_PREFIX }}
-          key: pqtls-ubuntu-24.04-nettle${{ env.NETTLE_VERSION }}-leancrypto${{ env.LEANCRYPTO_VERSION }}-gnutls${{ env.GNUTLS_VERSION }}-v1
+          key: ${{ env.PQTLS_CACHE_KEY }}
 
       - name: Build nettle, leancrypto and GnuTLS
         if: matrix.pqtls && steps.pqtls-cache.outputs.cache-hit != 'true'
@@ -130,6 +134,13 @@ jobs:
              --disable-guile --without-idn --with-included-unistring &&
            make -j"$(nproc)" && make install)
 
+      - name: Save post-quantum GnuTLS
+        if: matrix.pqtls && steps.pqtls-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.PQTLS_PREFIX }}
+          key: ${{ env.PQTLS_CACHE_KEY }}
+
       - name: Show GnuTLS hybrid groups
         if: matrix.pqtls
         run: |
@@ -138,7 +149,7 @@ jobs:
           "$PQTLS_PREFIX/bin/gnutls-cli" --list | grep -i 'MLKEM'
 
       - name: Restore ccache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
           key: ccache-${{ matrix.pqtls }}-${{ github.sha }}
@@ -164,6 +175,12 @@ jobs:
           make -C build -j"$(nproc)"
           ccache -s
           ldd build/qemu-system-x86_64 | grep -E "gnutls|nettle|leancrypto|seccomp"
+
+      - name: Save ccache
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-${{ matrix.pqtls }}-${{ github.sha }}
 
       - name: Unit tests (make check-unit)
         env:
