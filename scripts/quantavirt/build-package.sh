@@ -23,14 +23,16 @@ src=$(cd "$(dirname "$0")/../.." && pwd)
 . "$src/configs/quantavirt/profile.sh"
 
 export JOBS=${JOBS:-$(nproc)}
-export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git -C "$src" log -1 --format=%ct)}
+SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git -C "$src" log -1 --format=%ct)}
+export SOURCE_DATE_EPOCH
 export LC_ALL=C.UTF-8 TZ=UTC
 umask 022
 
 prefix=$QUANTAVIRT_PREFIX
 commit=$(git -C "$src" rev-parse HEAD)
 version=$(cat "$src/VERSION")
-describe=$(git -C "$src" describe --tags --always --dirty 2>/dev/null || echo "$commit")
+describe=$(git -C "$src" describe --tags --always --dirty 2>/dev/null ||
+           echo "$commit")
 arch=$(uname -m)
 name="quantavirt-qemu-${version}-${commit:0:12}-ubuntu24.04-${arch}"
 
