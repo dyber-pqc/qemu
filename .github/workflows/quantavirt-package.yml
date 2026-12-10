@@ -1,0 +1,215 @@
+# QuantaVirt QEMU release package
+#
+# Builds the relocatable QuantaVirt QEMU tree (scripts/quantavirt/
+# build-package.sh) twice, in the build container pinned by digest in
+# configs/quantavirt/profile.sh with packages from a fixed Ubuntu archive
+# snapshot, from two different source directories with different
+# parallelism, and requires the two tarballs to be byte-identical.  The
+# package is then unpacked in a clean container holding only the profile's
+# runtime packages and smoke-tested with the QuantaVirt agent's own command
+# line under -sandbox (tests/quantavirt/smoke-package.py).
+#
+# Pushing a tag quantavirt-v* publishes the tarball, its checksum and the
+# build manifest as a GitHub release.
+#
+# Every third-party action is pinned by commit SHA.
+
+name: QuantaVirt package
+
+on:
+  push:
+    branches: [quantavirt, 'quantavirt-*']
+    tags: ['quantavirt-v*']
+  pull_request:
+    branches: [quantavirt]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  profile:
+    name: read build profile
+    runs-on: ubuntu-24.04
+    outputs:
+      image: ${{ steps.p.outputs.image }}
+      snapshot: ${{ steps.p.outputs.snapshot }}
+      build-packages: ${{ steps.p.outputs.build-packages }}
+      runtime-packages: ${{ steps.p.outputs.runtime-packages }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: p
+        run: |
+          . configs/quantavirt/profile.sh
+          {
+            echo "image=$QUANTAVIRT_BUILD_IMAGE"
+            echo "snapshot=$QUANTAVIRT_APT_SNAPSHOT"
+            echo "build-packages=${QUANTAVIRT_BUILD_PACKAGES[*]}"
+            echo "runtime-packages=${QUANTAVIRT_RUNTIME_PACKAGES[*]}"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    name: build package (${{ matrix.copy }})
+    needs: profile
+    runs-on: ubuntu-24.04
+    container: ${{ needs.profile.outputs.image }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Same commit, different source directory and parallelism.
+          - copy: a
+            srcdir: ''
+            jobs: ''
+          - copy: b
+            srcdir: /var/tmp/qv-elsewhere/qemu-b
+            jobs: 2
+    steps:
+      - name: Install build packages from the Ubuntu snapshot
+        env:
+          SNAPSHOT: ${{ needs.profile.outputs.snapshot }}
+          PACKAGES: ${{ needs.profile.outputs.build-packages }}
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          # ca-certificates first: the snapshot service is HTTPS only.
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates
+          apt-get update --snapshot "$SNAPSHOT"
+          # shellcheck disable=SC2086
+          apt-get install -y --no-install-recommends --snapshot "$SNAPSHOT" \
+            $PACKAGES
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build package
+        env:
+          SRCDIR: ${{ matrix.srcdir }}
+          JOBS_OVERRIDE: ${{ matrix.jobs }}
+        run: |
+          git config --global --add safe.directory '*'
+          src=$PWD
+          if [ -n "$SRCDIR" ]; then
+            mkdir -p "$(dirname "$SRCDIR")"
+            cp -a "$PWD" "$SRCDIR"
+            src=$SRCDIR
+          fi
+          if [ -n "$JOBS_OVERRIDE" ]; then export JOBS=$JOBS_OVERRIDE; fi
+          echo "building in $src with ${JOBS:-$(nproc)} jobs"
+          "$src/scripts/quantavirt/build-package.sh" "$GITHUB_WORKSPACE/out"
+          ls -l "$GITHUB_WORKSPACE/out"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-${{ matrix.copy }}
+          path: out/
+          if-no-files-found: error
+
+  reproducible:
+    name: reproducibility (a == b)
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: package-*
+      - name: Compare the two builds
+        run: |
+          ls -l package-a package-b
+          a=$(cd package-a && cat ./*.tar.xz.sha256)
+          b=$(cd package-b && cat ./*.tar.xz.sha256)
+          echo "a: $a"
+          echo "b: $b"
+          if [ "$a" = "$b" ]; then
+            echo "reproducible: both builds are byte-identical"
+            exit 0
+          fi
+          echo "::error::the two builds differ"
+          diff package-a/*.files.sha256 package-b/*.files.sha256 || true
+          diff package-a/*.manifest package-b/*.manifest || true
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends diffoscope-minimal
+          timeout 900 diffoscope --text - --max-report-size 400000 \
+            package-a/*.tar.xz package-b/*.tar.xz | head -1500 || true
+          exit 1
+
+  smoke:
+    name: smoke test in a clean container
+    needs: [profile, build]
+    runs-on: ubuntu-24.04
+    container: ${{ needs.profile.outputs.image }}
+    timeout-minutes: 30
+    steps:
+      - name: Install runtime packages only
+        env:
+          SNAPSHOT: ${{ needs.profile.outputs.snapshot }}
+          PACKAGES: ${{ needs.profile.outputs.runtime-packages }}
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates
+          apt-get update --snapshot "$SNAPSHOT"
+          # The runtime packages, plus python3 and binutils for the test.
+          # shellcheck disable=SC2086
+          apt-get install -y --no-install-recommends --snapshot "$SNAPSHOT" \
+            $PACKAGES python3 binutils
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: tests/quantavirt
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package-a
+          path: pkg
+
+      - name: Smoke test
+        run: |
+          cat pkg/*.manifest
+          python3 tests/quantavirt/smoke-package.py pkg/*.tar.xz
+
+  release:
+    name: publish release
+    if: startsWith(github.ref, 'refs/tags/quantavirt-v')
+    needs: [reproducible, smoke]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package-a
+          path: pkg
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd pkg
+          {
+            echo "QuantaVirt QEMU, reproducible build (two independent builds"
+            echo "matched byte for byte). Unpack anywhere; see BUILD-MANIFEST."
+            echo
+            echo '```'
+            cat ./*.tar.xz.sha256
+            echo '```'
+            echo
+            echo '```'
+            cat ./*.manifest
+            echo '```'
+          } > notes.md
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --title "$GITHUB_REF_NAME" --notes-file notes.md \
+            ./*.tar.xz ./*.tar.xz.sha256 ./*.manifest ./*.files.sha256
