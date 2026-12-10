@@ -306,9 +306,9 @@
 # @tls-kex-group: if the migration channel uses TLS, the key exchange
 #     group negotiated on its main channel, for example
 #     "X25519-MLKEM768" (post-quantum hybrid).  Reported on the source
-#     once the TLS handshake has completed, and on the destination once
-#     an incoming TLS channel has completed its handshake.  QuantaVirt
-#     extension.  (Since 11.1)
+#     once the TLS handshake has completed, and on the destination
+#     once an incoming TLS channel has completed its handshake.
+#     QuantaVirt extension.  (Since 11.1)
 #
 # Features:
 #
