@@ -383,9 +383,11 @@ def check_aarch64_secure(tree, work):
 
 
 def check_mips(tree, work):
-    # Malta loads its boot ROM at start; an empty one is enough to run.
-    empty = f'{work}/empty-bios.bin'
-    open(empty, 'wb').close()
+    # Malta loads a boot ROM at start (QEMU refuses an empty file); zeros
+    # are MIPS no-ops, enough to run.
+    empty = f'{work}/zero-bios.bin'
+    with open(empty, 'wb') as f:
+        f.write(bytes(64 << 10))
     for target in ('mips', 'mipsel', 'mips64', 'mips64el'):
         sandboxed_runs(
             [f'{tree}/bin/qemu-system-{target}', '-machine', 'malta',
