@@ -376,11 +376,31 @@ these is skipped, and the package smoke test checks the object is built.
 
 **Effort:** large. **Risk:** medium. **Upstreamable:** unlikely.
 
+**Status: interop confirmed; the QuantaVNC-only types are not started.**
+
 Most of the benefit already arrives with item 1. QEMU's VNC server speaks
 VeNCrypt (`ui/vnc-auth-vencrypt.c`), and with `require-pq-kex=on` its TLS
-is post-quantum. QuantaVNC's PQTLS/PQX509 types use the same idea, so a
-QuantaVNC viewer linked against a PQ-capable GnuTLS can connect over
-VeNCrypt X509 today (to be confirmed by an interop test).
+is post-quantum. QuantaVNC's PQTLS/PQX509 types use the same idea.
+
+CI now checks this with the real viewer. The PQ job builds the QuantaVNC
+viewer (`scripts/quantavirt/build-quantavnc-viewer.sh`: pinned QuantaVNC
+commit, liboqs 0.16.0, built as QuantaVNC ships it), and
+`tests/quantavirt/vnc-pq-tls.py` runs it under Xvfb against
+`-vnc ...,tls-creds=...` with `require-pq-kex=on`:
+
+* with GnuTLS 3.8.14 + leancrypto, the viewer connects with the standard
+  VeNCrypt `X509None` type, finishes the RFB initialisation, and both the
+  viewer and `query-vnc` report X25519-MLKEM768;
+* the same binary on Ubuntu 24.04's GnuTLS 3.8.3, which has no ML-KEM,
+  falls back to classical groups and is refused.
+
+So a QuantaVNC viewer gets a post-quantum console from QEMU today, as
+long as the GnuTLS it loads has the hybrid groups and it is set to the
+standard `X509*` VeNCrypt types. QEMU does not offer QuantaVNC's own
+subtypes (`PQTLS*`, `PQX509*`, 280-285); a viewer limited to those does
+not connect. The viewer does not refuse a classical server by itself
+(QuantaVNC's "PQC required" setting does not check the negotiated
+group), so the guarantee comes from `require-pq-kex=on` on the QEMU side.
 
 What remains is QuantaVNC's non-TLS `PQKEM*` types (ML-KEM + X25519 in
 the RFB handshake, ML-DSA server signatures, AES-256-EAX framing). Porting
@@ -388,10 +408,10 @@ them means a new auth module beside `vnc-auth-vencrypt.c`, ML-DSA and
 ML-KEM primitives in QEMU's crypto layer (see item 5), and EAX mode, which
 QEMU's cipher API does not have (it offers ECB, CBC, XTS, CTR).
 
-*Test:* interop test in CI with the QuantaVNC viewer in a headless mode
-against `qemu-system-x86_64 -vnc`, for both VeNCrypt X509 + PQ TLS and the
-PQKEM types; downgrade test (server requires PQ, client offers classical
-only, connection refused).
+*Test:* the VeNCrypt X509 + PQ TLS interop and the downgrade test
+(server requires PQ, client offers classical only, refused) are in CI as
+checks D and E of `tests/quantavirt/vnc-pq-tls.py`. The PQKEM types will
+need the same against the viewer with `-SecurityTypes PQKEMNone`.
 
 ### 7. Post-quantum virtio-crypto for guests, then QUAC 100
 
