@@ -8,7 +8,7 @@
 #  - against GnuTLS 3.8.14 built with leancrypto: hybrid X25519MLKEM768
 #    must be negotiated, and classical-only peers must be refused. This
 #    job also builds the QuantaVNC viewer and checks it against QEMU's
-#    VNC server (tests/quantavirt/vnc-pq-tls.py, checks D and E).
+#    VNC server (tests/quantavirt/vnc-pq-tls.py, checks D, E and F).
 #
 # Every third-party action is pinned by commit SHA.
 
@@ -220,7 +220,7 @@ jobs:
           python3 tests/quantavirt/boot-image-fdset.py \
             build/qemu-system-x86_64 build/qemu-system-aarch64
 
-      # The QuantaVNC viewer for checks D and E; see the comment in
+      # The QuantaVNC viewer for checks D, E and F; see the comment in
       # scripts/quantavirt/build-quantavnc-viewer.sh.
       - name: Install QuantaVNC viewer build and run packages
         if: matrix.pqtls
