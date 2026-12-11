@@ -8,6 +8,7 @@
 # Every feature is off unless listed here (--without-default-features).
 # What is on is what the QuantaVirt agent uses:
 #   q35/virt machines with KVM (TCG for tests and foreign architectures),
+#   MIPS (32/64-bit, both byte orders) for emulating embedded devices,
 #   qcow2/raw on local files, Ceph RBD, CD-ROM images, user-mode
 #   networking with hostfwd (slirp), VNC with TLS, QMP, the NBD server
 #   (backup exports), qemu-img/qemu-io/qemu-nbd, zstd (qcow2 and multifd
@@ -19,6 +20,7 @@
 # other than VNC, the guest agent, TPM, 9p, plugins, documentation.
 
 QUANTAVIRT_TARGETS=x86_64-softmmu,aarch64-softmmu
+QUANTAVIRT_TARGETS+=,mips-softmmu,mipsel-softmmu,mips64-softmmu,mips64el-softmmu
 
 QUANTAVIRT_CONFIGURE_OPTS=(
     --target-list="$QUANTAVIRT_TARGETS"
@@ -53,6 +55,10 @@ QUANTAVIRT_CONFIGURE_OPTS=(
 QUANTAVIRT_BINARIES=(
     qemu-system-x86_64
     qemu-system-aarch64
+    qemu-system-mips
+    qemu-system-mipsel
+    qemu-system-mips64
+    qemu-system-mips64el
     qemu-img
     qemu-io
     qemu-nbd
