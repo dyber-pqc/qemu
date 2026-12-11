@@ -398,9 +398,12 @@ So a QuantaVNC viewer gets a post-quantum console from QEMU today, as
 long as the GnuTLS it loads has the hybrid groups and it is set to the
 standard `X509*` VeNCrypt types. QEMU does not offer QuantaVNC's own
 subtypes (`PQTLS*`, `PQX509*`, 280-285); a viewer limited to those does
-not connect. The viewer does not refuse a classical server by itself
-(QuantaVNC's "PQC required" setting does not check the negotiated
-group), so the guarantee comes from `require-pq-kex=on` on the QEMU side.
+not connect. Since QuantaVNC 3b8eb20 (the commit CI builds), the viewer
+can also refuse a classical server by itself: with `-PQCMode=required`
+the `X509*` types are limited to TLS 1.3 with a hybrid ML-KEM group and
+the negotiated group is checked. CI runs the viewer with the default
+(`preferred`, X25519-MLKEM768 offered first), so the guarantee it tests
+comes from `require-pq-kex=on` on the QEMU side.
 
 What remains is QuantaVNC's non-TLS `PQKEM*` types (ML-KEM + X25519 in
 the RFB handshake, ML-DSA server signatures, AES-256-EAX framing). Porting

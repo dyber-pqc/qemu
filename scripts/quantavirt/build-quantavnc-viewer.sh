@@ -19,7 +19,7 @@
 set -euo pipefail
 
 QUANTAVNC_REPO=https://github.com/dyber-pqc/QuantaVNC.git
-QUANTAVNC_COMMIT=a4178c17cbf58734fb629140a94eded708b08391
+QUANTAVNC_COMMIT=3b8eb2019e25dd330354d8e5d6f8652df07ca880
 
 LIBOQS_REPO=https://github.com/open-quantum-safe/liboqs.git
 LIBOQS_TAG=0.16.0
