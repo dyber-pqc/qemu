@@ -257,8 +257,9 @@ has the seccomp filter and no_new_privs in force, reports post-quantum
 TLS through `query-tls-capabilities`, and cannot spawn a program (an
 `exec:` migration never runs its command); the aarch64 `virt` machine
 runs under the same sandbox, also with the Secure Boot firmware its
-descriptor names; and each MIPS emulator runs a Malta board under it. Pushing a `quantavirt-v*` tag publishes the
-tarball, checksums and manifest as a GitHub release.
+descriptor names; and each MIPS emulator runs a Malta board under it.
+Pushing a `quantavirt-v*` tag publishes the tarball, checksums and
+manifest as a GitHub release.
 
 ### 4. Verified boot images: sealed memfds through `/dev/fdset` (done)
 
@@ -473,7 +474,7 @@ test with the same vectors on the host.
   `quantavirt-v11.1.4-3`, `edk2-aarch64-secure-code.fd` (aarch64 `virt`,
   with `edk2-arm-vars.fd` as its empty variable store; firmware descriptor
   `50-edk2-aarch64-secure.json`). QEMU's own aarch64 build has no Secure
-  Boot. The QuantaVirt build is `[build.armvirt.aa64.secure]` in
+  Boot. The QuantaVirt QEMU build is `[build.armvirt.aa64.secure]` in
   `roms/edk2-build.config` (ArmVirtQemu with `SECURE_BOOT_ENABLE` and the
   3 MiB layout, from the pinned `roms/edk2`); the
   `quantavirt-firmware.yml` workflow builds it twice and requires both
