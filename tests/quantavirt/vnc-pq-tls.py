@@ -8,11 +8,21 @@
 #      connects, and query-vnc reports the key exchange group it
 #      negotiated in "tls-kex-group".
 #   B. require-pq-kex=on: the same classical client is refused.
-#   C. (--pq) require-pq-kex=on: gnutls-cli offering X25519MLKEM768
-#      completes the handshake, and query-vnc reports X25519-MLKEM768.
+#   C. (--gnutls-cli) require-pq-kex=on: gnutls-cli offering
+#      X25519MLKEM768 completes the handshake, and query-vnc reports
+#      X25519-MLKEM768.
+#   D. (--quantavnc) require-pq-kex=on: the QuantaVNC viewer, run under
+#      Xvfb with a post-quantum GnuTLS (--pq-libdir), connects with
+#      VeNCrypt X509None, completes the RFB initialisation, and both
+#      ends report X25519-MLKEM768.
+#   E. (--quantavnc) require-pq-kex=on: the same viewer binary with the
+#      distro GnuTLS, which has no ML-KEM and so offers classical groups
+#      only, is refused.
 #
 # For C, this script does the plain-text RFB/VeNCrypt preamble itself
 # and then relays the socket to gnutls-cli, which only speaks TLS.
+# D and E use the real viewer end to end (scripts/quantavirt/
+# build-quantavnc-viewer.sh builds it).
 #
 # Copyright (c) 2026 Dyber, Inc.
 # SPDX-License-Identifier: GPL-2.0-or-later
@@ -22,6 +32,7 @@ import json
 import os
 import random
 import select
+import signal
 import shutil
 import socket
 import ssl
@@ -175,6 +186,7 @@ class Qemu:
         args = [binary, '-machine', 'pc', '-accel', 'tcg', '-S',
                 '-nodefaults', '-vga', 'std',
                 '-trace', 'qcrypto_tls_session_kex',
+                '-trace', 'vnc_msg_client_set_encodings',
                 '-object', tls,
                 '-vnc', '127.0.0.1:%d,tls-creds=tls0' % self.display,
                 '-qmp', 'unix:%s,server=on,wait=off' % qmp_path,
@@ -292,6 +304,60 @@ def gnutls_cli_client(cli, port, cafile, priority, qemu):
     return completed, output.decode(errors='replace'), group
 
 
+def quantavnc_client(xvfb_run, viewer, port, cafile, libdir, work,
+                     qemu=None, timeout=40):
+    """Run the QuantaVNC viewer against port until it finishes the RFB
+    initialisation, exits, or timeout passes.
+
+    libdir, if set, goes into the viewer's LD_LIBRARY_PATH (the
+    post-quantum GnuTLS); otherwise it uses the system libraries.
+    Returns (log, initialised, kex group seen by query-vnc).
+    """
+    home = tempfile.mkdtemp(dir=work)
+    env = dict(os.environ, HOME=home)
+    env.pop('LD_LIBRARY_PATH', None)
+    run_env = ['env']
+    if libdir:
+        run_env.append('LD_LIBRARY_PATH=' + libdir)
+    cmd = [xvfb_run, '-a'] + run_env + [
+        viewer, '-SecurityTypes', 'X509None', '-X509CA', cafile,
+        '-AlertOnFatalError=0', '-ReconnectOnError=0',
+        '-Log', '*:stderr:100', 'localhost::%d' % port]
+    log('$ ' + ' '.join(cmd))
+    proc = subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT,
+                            start_new_session=True)
+    lines = []
+    initialised = threading.Event()
+
+    def reader():
+        for raw in proc.stdout:
+            line = raw.decode(errors='replace').rstrip()
+            lines.append(line)
+            if 'Initialisation done' in line:
+                initialised.set()
+
+    t = threading.Thread(target=reader)
+    t.start()
+    deadline = time.time() + timeout
+    while time.time() < deadline and proc.poll() is None:
+        if initialised.wait(0.2):
+            break
+    group = None
+    if initialised.is_set() and qemu:
+        group = qemu.wait_kex_group()
+        time.sleep(1)                   # let SetEncodings reach QEMU
+    if proc.poll() is None:
+        os.killpg(proc.pid, signal.SIGTERM)
+        try:
+            proc.wait(10)
+        except subprocess.TimeoutExpired:
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait()
+    t.join(10)
+    return '\n'.join(lines), initialised.is_set(), group
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('qemu')
@@ -299,7 +365,15 @@ def main():
     ap.add_argument('--gnutls-cli', default=None,
                     help='gnutls-cli with hybrid ML-KEM groups; '
                          'enables check C')
+    ap.add_argument('--quantavnc', default=None,
+                    help='QuantaVNC vncviewer binary; enables D and E')
+    ap.add_argument('--pq-libdir', default=None,
+                    help='directory holding a GnuTLS with hybrid ML-KEM '
+                         'groups, for the viewer in check D')
+    ap.add_argument('--xvfb-run', default=shutil.which('xvfb-run'))
     opts = ap.parse_args()
+    if opts.quantavnc and not (opts.pq_libdir and opts.xvfb_run):
+        ap.error('--quantavnc needs --pq-libdir and xvfb-run')
 
     work = tempfile.mkdtemp()
     failures = []
@@ -344,12 +418,51 @@ def main():
                 failures.append('C: hybrid handshake did not complete')
             elif group != 'X25519-MLKEM768':
                 failures.append('C: query-vnc reported %r' % group)
+
+        if opts.quantavnc:
+            log('== D: require-pq-kex=on, QuantaVNC viewer, PQ GnuTLS')
+            vlog, initialised, group = quantavnc_client(
+                opts.xvfb_run, opts.quantavnc, q.port, cafile,
+                opts.pq_libdir, work, qemu=q)
+            log(vlog)
+            log('query-vnc tls-kex-group=%s' % group)
+            # The viewer wraps long log lines; the session description
+            # may be on the line after "TLS handshake completed with".
+            vlines = vlog.splitlines() + ['']
+            handshake = [l.strip() + ' ' + vlines[i + 1].strip()
+                         for i, l in enumerate(vlines[:-1])
+                         if 'TLS handshake completed with' in l]
+            if not initialised:
+                failures.append('D: QuantaVNC did not finish the RFB '
+                                'initialisation')
+            elif group != 'X25519-MLKEM768':
+                failures.append('D: query-vnc reported %r' % group)
+            if not any('MLKEM768' in l for l in handshake):
+                failures.append('D: QuantaVNC did not report a hybrid '
+                                'handshake: %r' % handshake)
+
+            log('== E: require-pq-kex=on, QuantaVNC viewer, distro '
+                'GnuTLS (classical only) must be refused')
+            vlog, initialised, _ = quantavnc_client(
+                opts.xvfb_run, opts.quantavnc, q.port, cafile,
+                None, work)
+            log(vlog)
+            if initialised or 'Authentication success' in vlog:
+                failures.append('E: classical QuantaVNC viewer was '
+                                'accepted')
+            if 'PQC groups not supported by GnuTLS' not in vlog:
+                failures.append('E: the viewer did not fall back to '
+                                'classical groups; check the GnuTLS it '
+                                'loaded')
         qlog = q.stop()
         log(qlog)
         if opts.gnutls_cli and not any(
                 'group=X25519-MLKEM768' in l and 'post_quantum=1' in l
                 for l in qlog.splitlines()):
             failures.append('C: QEMU did not log the hybrid group')
+        if opts.quantavnc and 'vnc_msg_client_set_encodings' not in qlog:
+            failures.append('D: QEMU never saw SetEncodings from the '
+                            'viewer')
         if any('post_quantum=0' in l and 'required=1' in l
                for l in qlog.splitlines()):
             failures.append('B: QEMU completed a classical handshake '
