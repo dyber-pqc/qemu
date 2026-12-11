@@ -2122,6 +2122,18 @@ if gnutls.found()
                      required: false,
                      method: 'pkg-config')
 endif
+# ML-KEM for secret_mlkem objects (crypto/hpke.c).  GnuTLS 3.8 uses
+# leancrypto for ML-KEM internally but has no public KEM API, so QEMU
+# links leancrypto directly; HKDF and AES-GCM still come from GnuTLS.
+leancrypto = not_found
+if gnutls.found() or get_option('leancrypto').enabled()
+  leancrypto = dependency('leancrypto', required: get_option('leancrypto'),
+                          method: 'pkg-config')
+endif
+have_secret_mlkem = get_option('leancrypto') \
+  .require(gnutls.found(), error_message: 'secret_mlkem requires GnuTLS') \
+  .allowed() and leancrypto.found()
+
 keyutils = not_found
 if not get_option('libkeyutils').auto() or have_block
   keyutils = dependency('libkeyutils', required: get_option('libkeyutils'),
@@ -3057,6 +3069,7 @@ have_keyring = get_option('keyring') \
         return syscall(__NR_keyctl, KEYCTL_READ, 0, NULL, NULL, 0);
     }'''), error_message: 'keyctl syscall not available on this system').allowed()
 config_host_data.set('CONFIG_SECRET_KEYRING', have_keyring)
+config_host_data.set('CONFIG_SECRET_MLKEM', have_secret_mlkem)
 
 have_cpuid_h = cc.links('''
   #include <cpuid.h>
@@ -4886,6 +4899,8 @@ if gnutls.found()
   summary_info += {'  GNUTLS crypto':   gnutls_crypto.found()}
   summary_info += {'  GNUTLS bug 1717 workaround': gnutls_bug1717_workaround }
 endif
+summary_info += {'leancrypto (ML-KEM)': leancrypto}
+summary_info += {'  secret_mlkem':    have_secret_mlkem}
 summary_info += {'libgcrypt':         gcrypt}
 summary_info += {'nettle':            nettle}
 summary_info += {'SM4 ALG support':   crypto_sm4}

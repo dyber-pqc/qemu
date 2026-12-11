@@ -326,20 +326,51 @@ is a `secret` object, given inline, from a file, from the kernel keyring
 an ML-KEM key slot to the on-disk format would break cryptsetup
 compatibility for no gain.
 
-* Add a `secret-mlkem` object type (`crypto/secret_mlkem.c`, sibling of
-  `secret_keyring.c`): its data is an ML-KEM-768 ciphertext plus an
-  AEAD-wrapped passphrase; QEMU decapsulates with a private key from a
-  file or keyring and hands the passphrase to LUKS as any secret does.
-  QuantaCenter wraps per-VM disk keys to each host's ML-KEM public key, so
-  disk keys never cross the network or sit on disk in the clear.
-* Needs an ML-KEM API in QEMU's crypto layer. GnuTLS 3.8.10+ uses ML-KEM
-  internally but its public API for raw KEM operations is to be
-  confirmed; linking leancrypto directly behind a `crypto/kem.c`
-  abstraction is the fallback.
+**Done.** A `secret_mlkem` object (`crypto/secret_mlkem.c`, beside
+`secret_keyring.c`) holds a secret sealed to the host's ML-KEM-768 public
+key and opens it with the private key, which comes from any other secret
+object (a file, the kernel keyring through `secret_keyring`, or inline).
+The unwrapped secret is then an ordinary secret, so LUKS, TLS, iSCSI or
+RBD take it unchanged:
 
-*Test:* unit test round-tripping a wrapped secret; `test-crypto-block`
-variant opening a LUKS image with a `secret-mlkem` passphrase; a
-wrong-key test that must fail.
+```
+-object secret_keyring,id=hostkey,serial=1729,format=base64
+-object secret_mlkem,id=disk0pw,key-secret=hostkey,context=VM-UUID,file=/run/disk0.wrapped
+-blockdev driver=luks,key-secret=disk0pw,...
+```
+
+* **Format:** single-shot HPKE (RFC 9180, base mode) with the ML-KEM-768
+  KEM of draft-ietf-hpke-pq (KEM id 0x0041, private key = the 64-byte FIPS
+  203 seed `d || z`), HKDF-SHA256 and AES-256-GCM. The blob is an 11-byte
+  header (`QVSM`, version 1, KEM/KDF/AEAD ids, big-endian), the 1088-byte
+  encapsulation, then the sealed secret and its 16-byte tag. The header is
+  the AAD; the HPKE `info` is `QuantaVirt secret_mlkem v1`, a zero byte and
+  the `context` property, so a secret wrapped for one VM's UUID does not
+  open for another. Other versions and suites are refused.
+  `docs/system/secrets.rst` has the table.
+* **Crypto layer:** `crypto/hpke.c` / `include/crypto/hpke.h`. GnuTLS
+  3.8.14 runs ML-KEM through leancrypto but has no public KEM API, so QEMU
+  links leancrypto (the same library already bundled for GnuTLS) for
+  ML-KEM-768 and uses GnuTLS for HKDF and AES-GCM. New meson option
+  `leancrypto` (`--enable-leancrypto`, on in the package and the CI's PQ
+  leg); without it the key schedule still builds and `secret_mlkem` does
+  not exist. Key material is cleared with `gnutls_memset`.
+* **QuantaCenter's side:** generate a 64-byte seed per host, keep the
+  public key, and wrap each VM's disk passphrase with
+  `qcrypto_secret_mlkem_wrap()`'s format (any HPKE implementation with
+  ML-KEM-768 can produce it). Not done yet: that is QuantaVirt code.
+
+*Test:* `tests/unit/test-crypto-hpke.c`. Both CI legs check the HPKE key
+schedule and AES-128-GCM against the ML-KEM-768 vector of
+draft-ietf-hpke-pq-05 (appendix A.2). With leancrypto it also checks the
+whole vector (public key from the seed, decapsulation, open), a round trip
+with AES-256-GCM, and that another key, other info and a short key are
+refused; `secret_mlkem` from `data` and from `file`; that a wrong context,
+missing context, wrong key, unknown key, changed ciphertext, AES-128 header
+and truncated blob all fail; and a LUKS volume created and opened with a
+`secret_mlkem` passphrase, which a plain secret with the same passphrase
+also opens and another passphrase does not. The CI step fails if any of
+these is skipped, and the package smoke test checks the object is built.
 
 ### 6. QuantaVNC post-quantum security types in QEMU's VNC server
 

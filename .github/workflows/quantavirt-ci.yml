@@ -117,6 +117,8 @@ jobs:
           if [ "${{ matrix.pqtls }}" = "true" ]; then
             export PKG_CONFIG_PATH="$PQTLS_PREFIX/lib/pkgconfig"
             extra+=("--extra-ldflags=-Wl,-rpath,$PQTLS_PREFIX/lib")
+            # ML-KEM for secret_mlkem; the build fails if it is missing.
+            extra+=(--enable-leancrypto)
           fi
           . ../configs/quantavirt/profile.sh
           ../configure "${QUANTAVIRT_CONFIGURE_OPTS[@]}" "${extra[@]}" || {
@@ -158,6 +160,21 @@ jobs:
             grep -q "negotiated group: server=X25519-MLKEM768" pq-unit.tap
           else
             grep -E "^ok .*/unavailable" pq-unit.tap | grep -v SKIP
+          fi
+
+      - name: ML-KEM wrapped secrets (HPKE, secret_mlkem)
+        run: |
+          cd build
+          ./tests/unit/test-crypto-hpke --tap --verbose 2>&1 | tee hpke.tap
+          if grep -E "^not ok" hpke.tap; then exit 1; fi
+          grep -E "^ok .*/key-schedule-kat" hpke.tap | grep -v SKIP
+          if [ "${{ matrix.pqtls }}" = "true" ]; then
+            for t in mlkem768-kat mlkem768-round-trip unwrap luks; do
+              grep -E "^ok .*/$t\$" hpke.tap | grep -v SKIP
+            done
+            ./qemu-system-x86_64 -object secret_mlkem,help | grep key-secret
+          else
+            grep -E "^ok .*/mlkem768-unavailable" hpke.tap | grep -v SKIP
           fi
 
       - name: Migration TLS qtests

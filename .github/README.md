@@ -38,6 +38,7 @@ refuses that session and reports what every session used.
 | **Post-quantum key exchange** | Possible through a priority string, never checked | `require-pq-kex=on`: TLS 1.3 with a hybrid ML-KEM group (X25519MLKEM768 first) or the handshake fails. Classical-only, TLS 1.2 and pure ML-KEM peers are refused |
 | **Verified boot images** | Loaders ignore `-add-fd`; a firmware name in the working directory overrides QEMU's own | Every kernel, initrd, DTB and firmware accepts `/dev/fdset/N`; `sealed-boot-images=on` loads only sealed memfds or QEMU's own firmware; `query-boot-images` reports the SHA-256 of each image |
 | **Proof of what was negotiated** | None | `query-tls-capabilities`; `tls-kex-group` in `query-vnc`, `query-migrate` and `info vnc`; a trace event for every TLS session |
+| **Disk passphrases** | Plain, or AES-256-CBC under a master key the sender must share with the host | `secret_mlkem`: sealed with HPKE to the host's ML-KEM-768 public key and bound to the VM, so the sender holds no host secret |
 | **TLS library** | The distro GnuTLS: 3.8.3 on Ubuntu 24.04, no ML-KEM | GnuTLS 3.8.14 with leancrypto, bundled and pinned by checksum |
 | **Attack surface** | Default build: dozens of disk formats, network backends, displays, audio, USB passthrough | Only what QuantaVirt uses: qcow2/raw/RBD, slirp, VNC, QMP, NBD server, seccomp |
 | **Hardening** | Distro defaults | PIE, full RELRO, stack clash and CET protection on every binary |
@@ -117,7 +118,9 @@ The ranked plan, with effort, risk and how each item is tested, is in
 4. Verified boot images: kernels, initrds and firmware handed over as
    sealed memfds through `/dev/fdset`, `sealed-boot-images=on`, and
    `query-boot-images` with the SHA-256 of everything loaded (done)
-5. ML-KEM-wrapped secrets for disk encryption keys
+5. ML-KEM-wrapped secrets for disk encryption keys: `secret_mlkem`
+   opens a disk passphrase sealed with HPKE to the host's ML-KEM-768 key
+   (done)
 6. QuantaVNC post-quantum security types in QEMU's VNC server
 7. Post-quantum virtio-crypto for guests, then Dyber's QUAC 100
    accelerator

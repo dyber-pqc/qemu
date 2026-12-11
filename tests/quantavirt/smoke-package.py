@@ -185,6 +185,8 @@ def check_features(tree):
 
     tls = run(qemu, '-object', 'tls-creds-x509,help').stdout
     check('require-pq-kex' in tls, 'tls-creds-x509 has require-pq-kex')
+    mlkem = run(qemu, '-object', 'secret_mlkem,help').stdout
+    check('key-secret' in mlkem, 'secret_mlkem (ML-KEM wrapped secrets)')
 
     devices = run(qemu, '-device', 'help').stdout
     for gone in ('usb-host', 'usb-redir', 'ccid-card', 'virtio-9p-pci',

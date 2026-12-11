@@ -476,6 +476,35 @@
   'if': 'CONFIG_SECRET_KEYRING' }
 
 ##
+# @SecretMlkemProperties:
+#
+# Properties for secret_mlkem objects: a secret sealed with HPKE
+# (RFC 9180) to the host's ML-KEM-768 public key, which QEMU opens
+# with the matching private key.
+#
+# Either @data or @file must be provided, but not both.
+#
+# @data: the wrapped secret, base64 encoded
+#
+# @file: the filename of the wrapped secret (binary)
+#
+# @key-secret: the ID of the secret holding the 64-byte ML-KEM-768
+#     private key (the seed d || z of FIPS 203)
+#
+# @context: the context the secret was wrapped for, for example the
+#     VM's UUID.  It must match exactly; if absent, the empty context.
+#
+# Since: 11.1
+##
+{ 'struct': 'SecretMlkemProperties',
+  'base': 'SecretCommonProperties',
+  'data': { '*data': 'str',
+            '*file': 'str',
+            'key-secret': 'str',
+            '*context': 'str' },
+  'if': 'CONFIG_SECRET_MLKEM' }
+
+##
 # @TlsCredsProperties:
 #
 # Properties for objects of classes derived from tls-creds.
