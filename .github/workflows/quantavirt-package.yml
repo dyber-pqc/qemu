@@ -52,12 +52,22 @@ jobs:
       - id: p
         run: |
           . configs/quantavirt/profile.sh
+          # The apt cache depends only on what is fetched: the build image
+          # (its installed packages decide what apt downloads), the
+          # snapshot and the package lists, in any order. Other profile
+          # changes (configure options, bundled library versions) keep the
+          # cache. Bump the "v" prefix when the download step itself changes.
+          lists=$(printf '%s\n' "${QUANTAVIRT_BUILD_PACKAGES[@]}" \
+            "${QUANTAVIRT_RUNTIME_PACKAGES[@]}" | sort -u)
+          sum=$(printf 'image %s\nsnapshot %s\n%s\n' \
+            "$QUANTAVIRT_BUILD_IMAGE" "$QUANTAVIRT_APT_SNAPSHOT" "$lists" |
+            sha256sum | cut -c1-16)
           {
             echo "image=$QUANTAVIRT_BUILD_IMAGE"
             echo "snapshot=$QUANTAVIRT_APT_SNAPSHOT"
             echo "build-packages=${QUANTAVIRT_BUILD_PACKAGES[*]}"
             echo "runtime-packages=${QUANTAVIRT_RUNTIME_PACKAGES[*]}"
-            echo "apt-key=apt-v3-${QUANTAVIRT_APT_SNAPSHOT}-${{ hashFiles('configs/quantavirt/profile.sh') }}"
+            echo "apt-key=apt-v4-${QUANTAVIRT_APT_SNAPSHOT}-$sum"
           } | tee -a "$GITHUB_OUTPUT"
 
   apt:
