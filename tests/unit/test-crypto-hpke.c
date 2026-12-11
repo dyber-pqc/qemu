@@ -325,7 +325,7 @@ static void test_secret_mlkem(void)
 }
 
 #if (defined(_WIN32) || defined RUSAGE_THREAD) || defined(CONFIG_LINUX)
-static int block_read(QCryptoBlock *block, size_t offset, uint8_t *buf,
+static int luks_hdr_read(QCryptoBlock *block, size_t offset, uint8_t *buf,
                       size_t buflen, void *opaque, Error **errp)
 {
     Buffer *header = opaque;
@@ -335,7 +335,7 @@ static int block_read(QCryptoBlock *block, size_t offset, uint8_t *buf,
     return 0;
 }
 
-static int block_init(QCryptoBlock *block, size_t headerlen, void *opaque,
+static int luks_hdr_init(QCryptoBlock *block, size_t headerlen, void *opaque,
                       Error **errp)
 {
     Buffer *header = opaque;
@@ -345,7 +345,7 @@ static int block_init(QCryptoBlock *block, size_t headerlen, void *opaque,
     return 0;
 }
 
-static int block_write(QCryptoBlock *block, size_t offset,
+static int luks_hdr_write(QCryptoBlock *block, size_t offset,
                        const uint8_t *buf, size_t buflen, void *opaque,
                        Error **errp)
 {
@@ -392,11 +392,11 @@ static void test_secret_mlkem_luks(void)
     buffer_init(&header, "header");
 
     sec = mlkem_secret("disk0", b64, "hostkey", "vm-0001", &error_abort);
-    blk = qcrypto_block_create(&create, NULL, block_init, block_write,
+    blk = qcrypto_block_create(&create, NULL, luks_hdr_init, luks_hdr_write,
                                &header, 0, &error_abort);
     g_assert(blk);
     qcrypto_block_free(blk);
-    blk = qcrypto_block_open(&open, NULL, block_read, &header, 0,
+    blk = qcrypto_block_open(&open, NULL, luks_hdr_read, &header, 0,
                              &error_abort);
     g_assert(blk);
     qcrypto_block_free(blk);
@@ -407,7 +407,7 @@ static void test_secret_mlkem_luks(void)
                                 object_get_objects_root(), "disk0",
                                 &error_abort, "data", "luks passphrase",
                                 NULL);
-    blk = qcrypto_block_open(&open, NULL, block_read, &header, 0,
+    blk = qcrypto_block_open(&open, NULL, luks_hdr_read, &header, 0,
                              &error_abort);
     g_assert(blk);
     qcrypto_block_free(blk);
@@ -417,7 +417,7 @@ static void test_secret_mlkem_luks(void)
     sec = object_new_with_props(TYPE_QCRYPTO_SECRET,
                                 object_get_objects_root(), "disk0",
                                 &error_abort, "data", "123456", NULL);
-    blk = qcrypto_block_open(&open, NULL, block_read, &header, 0, &err);
+    blk = qcrypto_block_open(&open, NULL, luks_hdr_read, &header, 0, &err);
     g_assert_null(blk);
     error_free_or_abort(&err);
     object_unparent(sec);
