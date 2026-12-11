@@ -224,7 +224,9 @@ one configuration.
   leancrypto and GnuTLS (versions and source SHA-256 pinned in the
   profile, a mismatching tarball is refused) and QEMU into
   `/opt/quantavirt/qemu`, keeps only `qemu-system-x86_64`,
-  `qemu-system-aarch64`, `qemu-img`, `qemu-io`, `qemu-nbd` and
+  `qemu-system-aarch64`, the MIPS emulators (`qemu-system-mips`,
+  `-mipsel`, `-mips64`, `-mips64el`, for MIPS devices on the Malta
+  board), `qemu-img`, `qemu-io`, `qemu-nbd` and
   `qemu-storage-daemon` (no `qemu-bridge-helper`, `qemu-pr-helper`), makes
   the tree relocatable (`$ORIGIN` runpaths; QEMU finds its firmware
   relative to the binary) and writes `share/quantavirt/BUILD-MANIFEST`
@@ -253,8 +255,9 @@ what is removed is absent); the agent's own x86_64 command line under
 `-sandbox` boots SeaBIOS to the boot menu, listens on the `hostfwd` port,
 has the seccomp filter and no_new_privs in force, reports post-quantum
 TLS through `query-tls-capabilities`, and cannot spawn a program (an
-`exec:` migration never runs its command); and the aarch64 `virt` machine
-runs under the same sandbox. Pushing a `quantavirt-v*` tag publishes the
+`exec:` migration never runs its command); the aarch64 `virt` machine
+runs under the same sandbox, also with the Secure Boot firmware its
+descriptor names; and each MIPS emulator runs a Malta board under it. Pushing a `quantavirt-v*` tag publishes the
 tarball, checksums and manifest as a GitHub release.
 
 ### 4. Verified boot images: sealed memfds through `/dev/fdset` (done)
@@ -465,7 +468,17 @@ test with the same vectors on the host.
   this build; `query-tls-capabilities` then says whether post-quantum TLS
   is usable.
 * UEFI: the package ships `share/qemu/edk2-x86_64-code.fd`; the agent can
-  use it instead of searching `/usr/share/OVMF`.
+  use it instead of searching `/usr/share/OVMF`. For Secure Boot it ships
+  `edk2-x86_64-secure-code.fd` (q35 with SMM) and, from
+  `quantavirt-v11.1.4-3`, `edk2-aarch64-secure-code.fd` (aarch64 `virt`,
+  with `edk2-arm-vars.fd` as its empty variable store; firmware descriptor
+  `50-edk2-aarch64-secure.json`). QEMU's own aarch64 build has no Secure
+  Boot. The QuantaVirt build is `[build.armvirt.aa64.secure]` in
+  `roms/edk2-build.config` (ArmVirtQemu with `SECURE_BOOT_ENABLE` and the
+  3 MiB layout, from the pinned `roms/edk2`); the
+  `quantavirt-firmware.yml` workflow builds it twice and requires both
+  builds and the committed `pc-bios/edk2-aarch64-secure-code.fd.bz2` to be
+  identical.
 * VNC: today the agent starts `-vnc :N` without TLS. With this build it
   should create `tls-creds-x509,...,require-pq-kex=on` and start
   `-vnc :N,tls-creds=...` (VeNCrypt X509) for QuantaVNC viewers.

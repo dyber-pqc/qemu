@@ -17,7 +17,9 @@
 #    with -sandbox: SeaBIOS runs and tries to boot, user networking listens
 #    on the hostfwd port, QMP answers, seccomp is in force, post-quantum TLS
 #    is available, and a command QEMU is asked to spawn never runs;
-#  * the aarch64 emulator starts under the same sandbox.
+#  * the aarch64 emulator starts under the same sandbox, also with the
+#    Secure Boot EDK II build its firmware descriptor points to;
+#  * each MIPS emulator starts a Malta board under the same sandbox.
 #
 # Usage: smoke-package.py PACKAGE.tar.xz
 
@@ -329,6 +331,68 @@ def check_aarch64(tree, work):
             print('      QEMU output:\n' + out)
 
 
+def sandboxed_runs(argv, label, work, sock):
+    """Start QEMU with argv under the sandbox; check QMP says running."""
+    qmp_path = f'{work}/{sock}'
+    proc = subprocess.Popen(
+        argv + ['-nodefaults', '-display', 'none', '-sandbox', SANDBOX,
+                '-qmp', f'unix:{qmp_path},server,nowait'],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    try:
+        qmp = QMP(qmp_path)
+        status = qmp.cmd('query-status')['return']
+        check(status['status'] == 'running',
+              f'{label}: runs under the sandbox')
+        check(proc_status(proc.pid).get('Seccomp') == '2',
+              f'{label}: seccomp filter installed')
+        qmp.cmd('quit')
+        proc.wait(timeout=30)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        out = proc.communicate()[0].strip()
+        if out:
+            print('      QEMU output:\n' + out)
+
+
+def check_aarch64_secure(tree, work):
+    share = f'{tree}/share/qemu'
+    desc = f'{share}/firmware/50-edk2-aarch64-secure.json'
+    check(os.path.isfile(desc), 'aarch64 Secure Boot firmware descriptor')
+    if not os.path.isfile(desc):
+        return
+    with open(desc) as f:
+        d = json.load(f)
+    check('secure-boot' in d['features'],
+          'aarch64 descriptor declares secure-boot')
+    code = d['mapping']['executable']['filename']
+    template = d['mapping']['nvram-template']['filename']
+    # The descriptor names the install prefix; the tree is unpacked elsewhere.
+    code = f'{share}/{os.path.basename(code)}'
+    template = f'{share}/{os.path.basename(template)}'
+    check(os.path.getsize(code) == 64 << 20,
+          'aarch64 Secure Boot firmware is a 64 MiB flash image')
+    vars_copy = f'{work}/aarch64-secure-vars.fd'
+    shutil.copyfile(template, vars_copy)
+    sandboxed_runs(
+        [f'{tree}/bin/qemu-system-aarch64',
+         '-machine', 'virt', '-cpu', 'cortex-a57', '-m', '256',
+         '-drive', f'if=pflash,format=raw,unit=0,readonly=on,file={code}',
+         '-drive', f'if=pflash,format=raw,unit=1,file={vars_copy}'],
+        'aarch64 virt with Secure Boot firmware', work, 'qmp-arm-sb.sock')
+
+
+def check_mips(tree, work):
+    # Malta loads its boot ROM at start; an empty one is enough to run.
+    empty = f'{work}/empty-bios.bin'
+    open(empty, 'wb').close()
+    for target in ('mips', 'mipsel', 'mips64', 'mips64el'):
+        sandboxed_runs(
+            [f'{tree}/bin/qemu-system-{target}', '-machine', 'malta',
+             '-m', '128', '-bios', empty],
+            f'{target} malta', work, f'qmp-{target}.sock')
+
+
 def main():
     if len(sys.argv) != 2:
         print(__doc__)
@@ -357,6 +421,10 @@ def main():
     check_agent_cmdline(tree, work)
     print('== aarch64, sandboxed')
     check_aarch64(tree, work)
+    print('== aarch64 with Secure Boot firmware, sandboxed')
+    check_aarch64_secure(tree, work)
+    print('== MIPS, sandboxed')
+    check_mips(tree, work)
 
     if failures:
         print(f'\n{len(failures)} check(s) failed:')
