@@ -3,9 +3,11 @@
 # pc-bios/edk2-aarch64-secure-code.fd.bz2 (aarch64 virt with Secure Boot)
 # is built from the pinned roms/edk2 submodule by roms/edk2-build.py, the
 # same way QEMU builds its other edk2-*.fd blobs, in the release build
-# container with packages from the profile's Ubuntu snapshot.  It is built
-# twice, from two directories, and both builds must match each other and
-# the committed blob byte for byte.  The build is uploaded either way, so
+# container with packages from the profile's Ubuntu snapshot.  EDK II
+# records each module's build path in its debug directory, so the build
+# always runs in /var/tmp/quantavirt-edk2/qemu.  It is built twice, from
+# checkouts in two places and with different parallelism, and both builds
+# must match each other and the committed blob byte for byte.  The build is uploaded either way, so
 # a firmware change is committed from CI's output.
 #
 # Every third-party action is pinned by commit SHA.
@@ -54,8 +56,10 @@ jobs:
         include:
           - copy: a
             srcdir: ''
+            jobs: 4
           - copy: b
             srcdir: /var/tmp/qv-elsewhere/qemu-b
+            jobs: 1
     steps:
       - name: Install git
         run: |
@@ -96,6 +100,7 @@ jobs:
       - name: Build
         env:
           SRCDIR: ${{ matrix.srcdir }}
+          JOBS: ${{ matrix.jobs }}
         run: |
           src=$PWD
           if [ -n "$SRCDIR" ]; then
@@ -103,7 +108,10 @@ jobs:
             cp -a "$PWD" "$SRCDIR"
             src=$SRCDIR
           fi
-          cd "$src/roms"
+          build=/var/tmp/quantavirt-edk2/qemu
+          mkdir -p "$(dirname "$build")"
+          cp -a "$src" "$build"
+          cd "$build/roms"
           stable=$(sed -n 's/^EDK2_STABLE = //p' edk2-version)
           date=$(sed -n 's/^EDK2_DATE = //p' edk2-version)
           export SOURCE_DATE_EPOCH=$(git -C edk2 log -1 --format=%ct)
@@ -111,7 +119,7 @@ jobs:
           python3 edk2-build.py --config edk2-build.config \
             --match armvirt.aa64.secure \
             --version-override "$stable" --release-date "$date" \
-            --silent --no-logs
+            --jobs "$JOBS" --silent --no-logs
           mkdir -p "$GITHUB_WORKSPACE/out"
           bzip2 -9 -c ../pc-bios/edk2-aarch64-secure-code.fd \
             > "$GITHUB_WORKSPACE/out/edk2-aarch64-secure-code.fd.bz2"
