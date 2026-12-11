@@ -1,0 +1,150 @@
+# QuantaVirt firmware: EDK II images QuantaVirt adds to QEMU's own
+#
+# pc-bios/edk2-aarch64-secure-code.fd.bz2 (aarch64 virt with Secure Boot)
+# is built from the pinned roms/edk2 submodule by roms/edk2-build.py, the
+# same way QEMU builds its other edk2-*.fd blobs, in the release build
+# container with packages from the profile's Ubuntu snapshot.  It is built
+# twice, from two directories, and both builds must match each other and
+# the committed blob byte for byte.  The build is uploaded either way, so
+# a firmware change is committed from CI's output.
+#
+# Every third-party action is pinned by commit SHA.
+
+name: QuantaVirt firmware
+
+on:
+  push:
+    branches: [quantavirt, 'quantavirt-*']
+    paths:
+      - roms/edk2
+      - roms/edk2-build.config
+      - roms/edk2-build.py
+      - roms/edk2-version
+      - pc-bios/edk2-aarch64-secure-code.fd.bz2
+      - .github/workflows/quantavirt-firmware.yml
+  pull_request:
+    branches: [quantavirt]
+    paths:
+      - roms/edk2
+      - roms/edk2-build.config
+      - pc-bios/edk2-aarch64-secure-code.fd.bz2
+      - .github/workflows/quantavirt-firmware.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: edk2 aarch64 secure (${{ matrix.copy }})
+    runs-on: ubuntu-24.04
+    container: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - copy: a
+            srcdir: ''
+          - copy: b
+            srcdir: /var/tmp/qv-elsewhere/qemu-b
+    steps:
+      - name: Install git
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates git
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install build packages (profile's Ubuntu snapshot)
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          . configs/quantavirt/profile.sh
+          retry="-o Acquire::Retries=20 -o Acquire::Queue-Mode=access"
+          # shellcheck disable=SC2086
+          apt-get $retry update --snapshot "$QUANTAVIRT_APT_SNAPSHOT"
+          # shellcheck disable=SC2086
+          apt-get $retry install -y --no-install-recommends \
+            --snapshot "$QUANTAVIRT_APT_SNAPSHOT" \
+            build-essential python3 uuid-dev acpica-tools bzip2 binutils \
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
+          aarch64-linux-gnu-gcc --version | head -1
+
+      - name: Fetch edk2 (pinned submodule and its submodules)
+        run: |
+          git config --global --add safe.directory '*'
+          git submodule update --init roms/edk2
+          git -C roms/edk2 submodule update --init --recursive --depth 1 ||
+            git -C roms/edk2 submodule update --init --recursive
+          git -C roms/edk2 describe --tags
+
+      - name: Build
+        env:
+          SRCDIR: ${{ matrix.srcdir }}
+        run: |
+          src=$PWD
+          if [ -n "$SRCDIR" ]; then
+            mkdir -p "$(dirname "$SRCDIR")"
+            cp -a "$PWD" "$SRCDIR"
+            src=$SRCDIR
+          fi
+          cd "$src/roms"
+          stable=$(sed -n 's/^EDK2_STABLE = //p' edk2-version)
+          date=$(sed -n 's/^EDK2_DATE = //p' edk2-version)
+          export SOURCE_DATE_EPOCH=$(git -C edk2 log -1 --format=%ct)
+          rm -f ../pc-bios/edk2-aarch64-secure-code.fd
+          python3 edk2-build.py --config edk2-build.config \
+            --match armvirt.aa64.secure \
+            --version-override "$stable" --release-date "$date" \
+            --silent --no-logs
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          bzip2 -9 -c ../pc-bios/edk2-aarch64-secure-code.fd \
+            > "$GITHUB_WORKSPACE/out/edk2-aarch64-secure-code.fd.bz2"
+          sha256sum ../pc-bios/edk2-aarch64-secure-code.fd \
+            "$GITHUB_WORKSPACE/out/edk2-aarch64-secure-code.fd.bz2"
+          strings ../pc-bios/edk2-aarch64-secure-code.fd | grep -c SecureBoot || true
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: edk2-aarch64-secure-${{ matrix.copy }}
+          path: out/
+          if-no-files-found: error
+
+  compare:
+    name: reproducible and matches the committed blob
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: edk2-aarch64-secure-*
+      - name: Compare
+        run: |
+          for c in a b; do
+            bzip2 -dc "edk2-aarch64-secure-$c/edk2-aarch64-secure-code.fd.bz2" > "$c.fd"
+          done
+          sha256sum a.fd b.fd
+          cmp a.fd b.fd
+          echo "the two builds are byte-identical"
+          blob=pc-bios/edk2-aarch64-secure-code.fd.bz2
+          if [ ! -f "$blob" ]; then
+            echo "::error::$blob is not committed yet; commit the build artifact"
+            exit 1
+          fi
+          bzip2 -dc "$blob" > committed.fd
+          sha256sum committed.fd
+          cmp committed.fd a.fd
+          echo "the committed blob is what this source builds"
