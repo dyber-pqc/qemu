@@ -112,6 +112,10 @@ if have_block
       'test-io-channel-tls': ['io-channel-helpers.c', 'crypto-tls-x509-helpers.c',
                               tasn1, io, crypto, gnutls]}
   endif
+  if gnutls.found()
+    # HPKE key schedule always; ML-KEM and secret_mlkem with leancrypto.
+    tests += {'test-crypto-hpke': [io, gnutls]}
+  endif
   if pam.found()
     tests += {'test-authz-pam': [authz]}
   endif

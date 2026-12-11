@@ -48,6 +48,13 @@ endif
 if have_keyring
   crypto_ss.add(files('secret_keyring.c'))
 endif
+if gnutls.found()
+  # HPKE (RFC 9180); its ML-KEM part needs leancrypto.
+  crypto_ss.add(gnutls, files('hpke.c'))
+endif
+if have_secret_mlkem
+  crypto_ss.add(leancrypto, files('secret_mlkem.c'))
+endif
 if have_afalg
   crypto_ss.add(if_true: files('afalg.c', 'cipher-afalg.c', 'hash-afalg.c'))
 endif

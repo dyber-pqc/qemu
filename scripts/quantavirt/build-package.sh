@@ -64,6 +64,7 @@ mkdir "$build"
  PKG_CONFIG_PATH="$prefix/lib/pkgconfig" \
  ../configure "${QUANTAVIRT_CONFIGURE_OPTS[@]}" \
      --prefix="$prefix" --enable-strip --disable-debug-info \
+     --enable-leancrypto \
      --with-pkgversion="quantavirt-${commit:0:12}" \
      --extra-cflags="-ffile-prefix-map=$src=." \
      --extra-ldflags="-Wl,-rpath,$prefix/lib")

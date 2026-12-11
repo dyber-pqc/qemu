@@ -140,6 +140,48 @@ and also encryption with a master key:
    -object secret_keyring,id=secvnc0,keyid=secmaster,serial=1729,iv=BASE64-IV
 
 
+Secrets wrapped to an ML-KEM key
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+When QEMU is built with leancrypto (``--enable-leancrypto``), a secret can
+arrive sealed to the host's ML-KEM-768 public key, so that whoever creates
+it, for example a management server handing out a disk passphrase, never
+needs the host's private key or an AES master key shared with the host:
+
+::
+
+   -object secret,id=hostkey,file=/etc/qemu/mlkem768.key,format=base64 \
+   -object secret_mlkem,id=disk0pw,key-secret=hostkey,context=VM-UUID,file=/run/disk0.wrapped
+
+``key-secret`` names any secret object holding the 64-byte ML-KEM-768
+private key, the seed ``d || z`` of FIPS 203, for example from the Linux
+keyring with ``secret_keyring``. The wrapped secret is given with ``file``
+(binary) or ``data`` (base64). ``context`` must be the same string it was
+wrapped for; using the VM's UUID stops a secret wrapped for one VM from
+opening for another. The unwrapped secret then behaves like any other, so
+``format``, ``keyid`` and ``iv`` apply to it as for ``secret``.
+
+The wrapped form is single-shot HPKE (RFC 9180) in base mode with the
+ML-KEM-768 KEM of draft-ietf-hpke-pq (KEM id 0x0041), HKDF-SHA256 and
+AES-256-GCM. All integers are big-endian:
+
+======== ========== ===============================================
+Offset   Length     Contents
+======== ========== ===============================================
+0        4          ``QVSM``
+4        1          version, 1
+5        2          KEM id, 0x0041 (ML-KEM-768)
+7        2          KDF id, 0x0001 (HKDF-SHA256)
+9        2          AEAD id, 0x0002 (AES-256-GCM)
+11       1088       HPKE encapsulation (ML-KEM-768 ciphertext)
+1099     rest       sealed secret, followed by the 16-byte tag
+======== ========== ===============================================
+
+The HPKE ``info`` is ``QuantaVirt secret_mlkem v1``, a zero byte, then the
+context; the additional authenticated data is the 11-byte header. A wrong
+key, another context or any changed byte makes the object fail to load.
+
+
 Best practice
 ~~~~~~~~~~~~~
 

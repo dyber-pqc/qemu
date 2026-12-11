@@ -135,6 +135,8 @@ option('membarrier', type: 'feature', value: 'disabled',
 
 option('keyring', type: 'feature', value: 'auto',
        description: 'Linux keyring support')
+option('leancrypto', type: 'feature', value: 'auto',
+       description: 'leancrypto ML-KEM support (secret_mlkem objects)')
 option('libkeyutils', type: 'feature', value: 'auto',
        description: 'Linux keyutils support')
 
