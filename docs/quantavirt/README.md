@@ -401,9 +401,13 @@ subtypes (`PQTLS*`, `PQX509*`, 280-285); a viewer limited to those does
 not connect. Since QuantaVNC 3b8eb20 (the commit CI builds), the viewer
 can also refuse a classical server by itself: with `-PQCMode=required`
 the `X509*` types are limited to TLS 1.3 with a hybrid ML-KEM group and
-the negotiated group is checked. CI runs the viewer with the default
-(`preferred`, X25519-MLKEM768 offered first), so the guarantee it tests
-comes from `require-pq-kex=on` on the QEMU side.
+the negotiated group is checked. CI runs the viewer both ways: with the
+default (`preferred`, X25519-MLKEM768 offered first) against
+`require-pq-kex=on`, and with `-PQCMode=required` against servers with
+`require-pq-kex=off`. With `required` the viewer connects with
+X25519-MLKEM768 to a server that offers it, refuses a classical-only
+server that the default viewer connects to, and on a GnuTLS without
+hybrid groups stops before the TLS handshake.
 
 What remains is QuantaVNC's non-TLS `PQKEM*` types (ML-KEM + X25519 in
 the RFB handshake, ML-DSA server signatures, AES-256-EAX framing). Porting
@@ -413,7 +417,8 @@ QEMU's cipher API does not have (it offers ECB, CBC, XTS, CTR).
 
 *Test:* the VeNCrypt X509 + PQ TLS interop and the downgrade test
 (server requires PQ, client offers classical only, refused) are in CI as
-checks D and E of `tests/quantavirt/vnc-pq-tls.py`. The PQKEM types will
+checks D and E of `tests/quantavirt/vnc-pq-tls.py`, and the viewer's own
+`PQCMode=required` as check F. The PQKEM types will
 need the same against the viewer with `-SecurityTypes PQKEMNone`.
 
 ### 7. Post-quantum virtio-crypto for guests, then QUAC 100
