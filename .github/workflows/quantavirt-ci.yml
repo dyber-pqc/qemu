@@ -6,7 +6,9 @@
 #  - against Ubuntu 24.04's own GnuTLS (3.8.3, no post-quantum groups):
 #    require-pq-kex must refuse to create sessions;
 #  - against GnuTLS 3.8.14 built with leancrypto: hybrid X25519MLKEM768
-#    must be negotiated, and classical-only peers must be refused.
+#    must be negotiated, and classical-only peers must be refused. This
+#    job also builds the QuantaVNC viewer and checks it against QEMU's
+#    VNC server (tests/quantavirt/vnc-pq-tls.py, checks D and E).
 #
 # Every third-party action is pinned by commit SHA.
 
@@ -34,6 +36,7 @@ env:
   # The build configuration, dependency versions and package lists live in
   # configs/quantavirt/profile.sh, shared with the release package build.
   PQTLS_PREFIX: /opt/pqtls
+  QUANTAVNC_PREFIX: /opt/quantavnc
 
 jobs:
   build-test:
@@ -217,12 +220,47 @@ jobs:
           python3 tests/quantavirt/boot-image-fdset.py \
             build/qemu-system-x86_64 build/qemu-system-aarch64
 
+      # The QuantaVNC viewer for checks D and E; see the comment in
+      # scripts/quantavirt/build-quantavnc-viewer.sh.
+      - name: Install QuantaVNC viewer build and run packages
+        if: matrix.pqtls
+        run: |
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build libfltk1.3-dev fluid libpixman-1-dev \
+            libjpeg-turbo8-dev zlib1g-dev nettle-dev libgmp-dev \
+            libpam0g-dev libx11-dev libxext-dev libxtst-dev \
+            libxdamage-dev libxfixes-dev libxrandr-dev libxi-dev \
+            libxcursor-dev libxinerama-dev libxft-dev xvfb xauth
+          sudo mkdir -p "$QUANTAVNC_PREFIX"
+          sudo chown "$(id -u):$(id -g)" "$QUANTAVNC_PREFIX"
+
+      - name: Restore QuantaVNC viewer
+        if: matrix.pqtls
+        id: quantavnc-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.QUANTAVNC_PREFIX }}
+          key: quantavnc-ubuntu-24.04-${{ hashFiles('scripts/quantavirt/build-quantavnc-viewer.sh') }}
+
+      - name: Build QuantaVNC viewer
+        if: matrix.pqtls && steps.quantavnc-cache.outputs.cache-hit != 'true'
+        run: scripts/quantavirt/build-quantavnc-viewer.sh "$QUANTAVNC_PREFIX"
+
+      - name: Save QuantaVNC viewer
+        if: matrix.pqtls && steps.quantavnc-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.QUANTAVNC_PREFIX }}
+          key: quantavnc-ubuntu-24.04-${{ hashFiles('scripts/quantavirt/build-quantavnc-viewer.sh') }}
+
       - name: End-to-end VNC check (real QEMU, VeNCrypt X509)
         run: |
           args=(build/qemu-system-x86_64)
           if [ "${{ matrix.pqtls }}" = "true" ]; then
             args+=(--certtool "$PQTLS_PREFIX/bin/certtool"
-                   --gnutls-cli "$PQTLS_PREFIX/bin/gnutls-cli")
+                   --gnutls-cli "$PQTLS_PREFIX/bin/gnutls-cli"
+                   --quantavnc "$QUANTAVNC_PREFIX/bin/vncviewer"
+                   --pq-libdir "$PQTLS_PREFIX/lib")
           fi
           python3 tests/quantavirt/vnc-pq-tls.py "${args[@]}"
 
