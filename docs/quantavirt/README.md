@@ -430,24 +430,146 @@ need the same against the viewer with `-SecurityTypes PQKEMNone`.
 **Effort:** large. **Risk:** high. **Upstreamable:** only after a virtio
 spec change.
 
-QEMU has virtio-crypto (`hw/virtio/virtio-crypto.c`) with backends
-`cryptodev-builtin`, `cryptodev-lkcf` and `cryptodev-vhost-user`, and its
-asymmetric service supports RSA only
-(`include/standard-headers/linux/virtio_crypto.h`:
-`VIRTIO_CRYPTO_AKCIPHER_RSA`, `VIRTIO_CRYPTO_AKCIPHER_DSA` reserved). ML-KEM
-is a KEM, not an akcipher, and ML-DSA/SLH-DSA are signature-only, so this
-needs new virtio-crypto services and algorithm IDs (a virtio TC spec
-change), a Linux guest driver, and QEMU backends.
+**Status: stage 1 done (host side: device protocol, builtin backend,
+tests). No guest driver; QUAC 100 is a plan only.**
 
-* Start with a `cryptodev-builtin` PQ backend behind experimental IDs,
-  plus a guest driver patch, kept here.
-* QUAC 100 hardware acceleration then plugs in as another cryptodev
-  backend (or via `cryptodev-vhost-user` to a host daemon that owns the
-  card), without guest changes.
+Upstream virtio-crypto (`hw/virtio/virtio-crypto.c`, backends
+`cryptodev-builtin`, `cryptodev-lkcf`, `cryptodev-vhost-user`) has an
+asymmetric service for RSA only. ML-KEM is a KEM, and ML-DSA/SLH-DSA are
+signature-only, so they do not fit the akcipher service; the virtio TC
+has assigned nothing for them. QuantaVirt adds two experimental services
+behind an opt-in device property, declared in a QuantaVirt-owned header
+(`include/hw/virtio/virtio-crypto-pq.h`); the upstream standard header is
+not touched. `docs/quantavirt/pq-virtio-crypto.md` describes the wire
+format.
 
-*Test:* a guest kernel module test suite run under qtest/avocado
-(KAT vectors for ML-KEM-768, ML-DSA-65, SLH-DSA), and a backend unit
-test with the same vectors on the host.
+```
+-object cryptodev-backend-builtin-pq,id=pq0
+-device virtio-crypto-pci,cryptodev=pq0,x-quantavirt-pq=on
+```
+
+**Identifiers** (experimental, not assigned by the virtio TC; they may
+collide with a future spec and will change if it is ever standardised):
+
+| What | Value |
+| --- | --- |
+| Feature bit `VIRTIO_CRYPTO_F_QV_PQ` | 23 |
+| Service `VIRTIO_CRYPTO_SERVICE_QV_KEM` / `_QV_SIG` | 24 / 25 (bits in `crypto_services`) |
+| Control opcodes | create session `(service << 8) \| 0x02`, destroy `\| 0x03` |
+| KEM data opcodes | KEYGEN `0x1800`, ENCAPS `0x1801`, DECAPS `0x1802` |
+| SIG data opcodes | KEYGEN `0x1900`, SIGN `0x1901`, VERIFY `0x1902` |
+| KEM algorithms | ML-KEM-768 = 1, ML-KEM-1024 = 2 (FIPS 203) |
+| SIG algorithms | ML-DSA-65 = 1 (FIPS 204), SLH-DSA-SHAKE-128s = 2 (FIPS 205) |
+| Config space | `{le32 kem_algo, le32 sig_algo}` masks at offset 56 |
+| QAPI service names | `__com.dyber_kem`, `__com.dyber_sig` (`query-cryptodev`) |
+
+* **Device:** `x-quantavirt-pq` (default off) offers the feature bit and
+  grows the config space to 64 bytes. The PQ service bits and the algorithm
+  masks read as zero, and every PQ request gets `VIRTIO_CRYPTO_NOTSUPP`,
+  unless the driver accepted bit 23; a device without the property is
+  upstream virtio-crypto. Realize fails if the property is on and the
+  backend has no PQ services. The parser is `hw/virtio/virtio-crypto-pq.c`:
+  every guest length is checked against the backend's `max_size` (1 MiB
+  for builtin) and against the guest's own buffers before anything is
+  allocated, a request that lies about its buffers marks the device
+  `NEEDS_RESET` as virtio-crypto does for its standard requests, request
+  buffers are zeroed before they are freed, and on any status but OK
+  only the status byte is written back.
+* **Sessions:** a session holds one key (or none) and fixes what it can
+  do: no key for KEYGEN, the public key for ENCAPS/VERIFY, the private key
+  for DECAPS/SIGN. Keys must have the exact FIPS length. Up to 256 PQ
+  sessions per backend; their ids are tagged so they never collide with
+  the parent backend's.
+* **Operations:** key generation from the device's DRBG or from a guest
+  seed (FIPS 203 `d || z`, FIPS 204 `xi`, FIPS 205 `SK.seed || SK.prf ||
+  PK.seed`); encapsulation; decapsulation (with FIPS 203 implicit
+  rejection, and the dk hash check); pure ML-DSA/SLH-DSA signing with a
+  context string of up to 255 bytes, hedged by default or deterministic
+  with `VIRTIO_CRYPTO_QV_SIGN_F_DETERMINISTIC`; verification
+  (`VIRTIO_CRYPTO_KEY_REJECTED` for a bad signature). An encapsulation
+  key that fails the FIPS 203 modulus check gives `VIRTIO_CRYPTO_ERR`.
+* **Backend:** `cryptodev-backend-builtin-pq` is `cryptodev-builtin` with
+  the PQ services added (everything else goes to the parent). It is built
+  with `--enable-leancrypto` (`CONFIG_QCRYPTO_PQ`, same condition as item
+  5). The primitives are leancrypto 1.9.1's, called through
+  `crypto/pqc.c` (`include/crypto/pqc.h`); nothing is implemented here.
+  The session and operation logic (`backends/cryptodev-pq.c`) has no QOM
+  dependency so the unit test drives it directly. Secret buffers are
+  cleared before they are freed.
+* **Parameter choices:** ML-KEM-1024 was cheap (same code), so it is
+  there. leancrypto implements SLH-DSA with SHAKE only, so the SLH-DSA set
+  is SLH-DSA-SHAKE-128s (small signatures, slow signing). No HashML-DSA /
+  HashSLH-DSA (pre-hash) variants.
+
+*Test:*
+
+* `tests/unit/test-cryptodev-pq.c` (built with leancrypto) runs 21 NIST
+  ACVP vectors through the backend's session and operation code:
+  key generation for all four algorithms; ML-KEM-768 and -1024
+  encapsulation and decapsulation, including an implicit-rejection case;
+  the FIPS 203 encapsulation- and decapsulation-key checks; ML-DSA-65 and
+  SLH-DSA-SHAKE-128s signing, deterministic and hedged, with context; and
+  verification, valid and with a modified message, hint, FORS signature
+  and an oversized signature. Vectors are from ACVP-Server commit
+  `c719d09ba78c58c8a2083f0967c23fafb2e088bc`
+  (`gen-val/json-files/*/internalProjection.json`), extracted by
+  `scripts/quantavirt/gen-pq-kat.py` into `tests/unit/pq-kat-vectors.h`.
+  The hedged and encapsulation vectors fix the randomness, so for those
+  the test installs an RNG returning the vector's bytes
+  (`lc_rng_set_seeded`). It also checks round trips, wrong key lengths
+  and types, short output buffers, context and flag limits, every
+  wrong-session combination, closed and forged session ids, the 256
+  session limit, and that a failed operation leaves the output untouched.
+* `tests/qtest/virtio-crypto-pq-test.c` drives `virtio-crypto-pci` on x86
+  through its virtqueues, as a guest driver would: the vectors again where
+  the guest can fix every input (seeded key generation, decapsulation,
+  deterministic signing, verification, key checks); round trips with
+  device-generated keys; status codes for bad requests; the config space
+  and `query-cryptodev`; `NEEDS_RESET` for lengths that do not match the
+  guest's buffers or exceed `max_size`; and the negatives: a device
+  without the property, and one whose driver did not accept bit 23, show
+  no PQ service and refuse PQ requests, and `x-quantavirt-pq=on` with
+  plain `cryptodev-builtin` fails. In builds without leancrypto only the
+  negatives run; CI checks the rest are skipped there, and that nothing
+  is skipped in the PQ build.
+
+*Not covered:*
+
+* **No guest driver.** Nothing in a Linux guest uses these services yet;
+  the qtest plays the driver. A Linux `virtio_crypto` patch (new
+  `crypto_kem`/`crypto_sig` algorithms, or a misc device) is the next
+  step if guests are to use it.
+* Encapsulation and hedged signing through the device are checked by
+  round trip only: the guest cannot choose their randomness, so their
+  vectors run in the unit test.
+* Not standardised: no virtio TC proposal has been made, and nothing was
+  posted to QEMU lists.
+* Only the builtin backend; `cryptodev-vhost-user` and `cryptodev-lkcf`
+  do not forward the PQ services. Not tested with KVM or on aarch64
+  (`virtio-crypto-device`), only x86 TCG under qtest.
+* No migration: virtio-crypto is marked unmigratable upstream, and that
+  is unchanged, so a guest with this device cannot be live-migrated.
+
+**QUAC 100 plan.** The guest-visible protocol above is backend-neutral, so
+the card is a host-side change only; guests do not change.
+
+* Preferred: a `cryptodev-backend-quac100` that implements the same
+  three backend requests as builtin-pq (create session with
+  `u.pq_sess_info`, `do_op` with algtype `__com.dyber_pq` and
+  `u.pq_op_info`, close session; see `include/system/cryptodev-pq.h`),
+  calls the card's host library, and completes asynchronously through
+  the existing `cb`/`opaque` path, so QEMU's main loop never waits on the
+  card. It advertises only the algorithms the card does in the same
+  `qv_kem_algo`/`qv_sig_algo` masks, and could fall back to leancrypto
+  for the rest.
+* Alternative, if the card's driver must stay out of the QEMU process:
+  `cryptodev-vhost-user` to a host daemon that owns the card. That needs
+  the vhost-user crypto session messages extended for the PQ services
+  (they carry only sym and akcipher sessions today), so it is more work
+  on both sides.
+* Either way the qtest and the unit test vectors apply unchanged; a
+  QUAC 100 CI leg needs the card, so it would run on a self-hosted
+  runner.
 
 ### Not pursued
 
@@ -495,7 +617,8 @@ test with the same vectors on the host.
 distro GnuTLS 3.8.3, and against GnuTLS 3.8.14 + leancrypto 1.9.1 built
 from source and cached. Each build runs `make check-unit`, the PQ TLS unit
 test in verbose mode, the migration TLS qtests (`--full`, TLS paths only),
-and, for the PQ build, the end-to-end chardev check. Actions are pinned by
+the post-quantum virtio-crypto unit test and qtest (item 7), and, for the
+PQ build, the end-to-end chardev check. Actions are pinned by
 commit SHA. Upstream's `repo-lockdown` workflow, which closes every pull
 request with a "this is a read-only mirror" comment, is removed on this
 branch.
