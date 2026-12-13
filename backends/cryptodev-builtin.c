@@ -29,38 +29,21 @@
 #include "crypto/cipher.h"
 #include "crypto/akcipher.h"
 #include "qom/object.h"
+#include "system/cryptodev-builtin.h"
 
 
-/**
- * @TYPE_CRYPTODEV_BACKEND_BUILTIN:
- * name of backend that uses QEMU cipher API
- */
-#define TYPE_CRYPTODEV_BACKEND_BUILTIN "cryptodev-backend-builtin"
-
-OBJECT_DECLARE_SIMPLE_TYPE(CryptoDevBackendBuiltin, CRYPTODEV_BACKEND_BUILTIN)
-
-
-typedef struct CryptoDevBackendBuiltinSession {
+struct CryptoDevBackendBuiltinSession {
     QCryptoCipher *cipher;
     uint8_t direction; /* encryption or decryption */
     uint8_t type; /* cipher? hash? aead? */
     QCryptoAkCipher *akcipher;
     QTAILQ_ENTRY(CryptoDevBackendBuiltinSession) next;
-} CryptoDevBackendBuiltinSession;
-
-/* Max number of symmetric/asymmetric sessions */
-#define MAX_NUM_SESSIONS 256
+};
 
 #define CRYPTODEV_BUITLIN_MAX_AUTH_KEY_LEN    512
 #define CRYPTODEV_BUITLIN_MAX_CIPHER_KEY_LEN  64
 /* demonstration purposes only, use a limited size to avoid QEMU OOM */
 #define CRYPTODEV_BUITLIN_MAX_REQUEST_SIZE  (1024 * 1024)
-
-struct CryptoDevBackendBuiltin {
-    CryptoDevBackend parent_obj;
-
-    CryptoDevBackendBuiltinSession *sessions[MAX_NUM_SESSIONS];
-};
 
 static void cryptodev_builtin_init_akcipher(CryptoDevBackend *backend)
 {

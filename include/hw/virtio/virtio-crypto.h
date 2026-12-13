@@ -96,6 +96,32 @@ struct VirtIOCrypto {
     uint32_t curr_queues;
     size_t config_size;
     uint8_t vhost_started;
+    /* QuantaVirt post-quantum extension (property x-quantavirt-pq) */
+    bool qv_pq;
 };
+
+/*
+ * QuantaVirt post-quantum extension, hw/virtio/virtio-crypto-pq.c; the
+ * guest interface is include/hw/virtio/virtio-crypto-pq.h.
+ */
+bool virtio_crypto_pq_negotiated(VirtIOCrypto *vcrypto);
+bool virtio_crypto_pq_realize(VirtIOCrypto *vcrypto, Error **errp);
+uint64_t virtio_crypto_pq_get_features(VirtIOCrypto *vcrypto,
+                                       uint64_t features);
+uint32_t virtio_crypto_pq_init_services(uint32_t qservices);
+uint32_t virtio_crypto_pq_visible_services(VirtIOCrypto *vcrypto,
+                                           uint32_t services);
+void virtio_crypto_pq_get_config(VirtIOCrypto *vcrypto, uint8_t *config);
+int virtio_crypto_pq_create_session(VirtIOCrypto *vcrypto,
+                                    const struct virtio_crypto_op_ctrl_req *ctrl,
+                                    uint32_t opcode,
+                                    struct iovec *iov, unsigned int out_num,
+                                    CryptoDevBackendSessionInfo *info);
+void virtio_crypto_pq_free_session_info(CryptoDevBackendSessionInfo *info);
+int virtio_crypto_pq_handle_data_req(VirtIOCryptoReq *request,
+                                     const struct virtio_crypto_op_data_req *req,
+                                     struct iovec *iov, unsigned int out_num);
+uint8_t virtio_crypto_pq_complete(VirtIOCryptoReq *req, uint8_t status);
+void virtio_crypto_pq_free_op(CryptoDevBackendPQOpInfo *op);
 
 #endif /* QEMU_VIRTIO_CRYPTO_H */

@@ -2133,6 +2133,9 @@ endif
 have_secret_mlkem = get_option('leancrypto') \
   .require(gnutls.found(), error_message: 'secret_mlkem requires GnuTLS') \
   .allowed() and leancrypto.found()
+# Post-quantum KEM/signature primitives (crypto/pqc.c) and the QuantaVirt
+# post-quantum virtio-crypto backend (cryptodev-backend-builtin-pq).
+have_qcrypto_pq = have_secret_mlkem
 
 keyutils = not_found
 if not get_option('libkeyutils').auto() or have_block
@@ -3070,6 +3073,7 @@ have_keyring = get_option('keyring') \
     }'''), error_message: 'keyctl syscall not available on this system').allowed()
 config_host_data.set('CONFIG_SECRET_KEYRING', have_keyring)
 config_host_data.set('CONFIG_SECRET_MLKEM', have_secret_mlkem)
+config_host_data.set('CONFIG_QCRYPTO_PQ', have_qcrypto_pq)
 
 have_cpuid_h = cc.links('''
   #include <cpuid.h>
@@ -4901,6 +4905,7 @@ if gnutls.found()
 endif
 summary_info += {'leancrypto (ML-KEM)': leancrypto}
 summary_info += {'  secret_mlkem':    have_secret_mlkem}
+summary_info += {'  PQ virtio-crypto (ML-KEM, ML-DSA, SLH-DSA)': have_qcrypto_pq}
 summary_info += {'libgcrypt':         gcrypt}
 summary_info += {'nettle':            nettle}
 summary_info += {'SM4 ALG support':   crypto_sm4}

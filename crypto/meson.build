@@ -55,6 +55,10 @@ endif
 if have_secret_mlkem
   crypto_ss.add(leancrypto, files('secret_mlkem.c'))
 endif
+if have_qcrypto_pq
+  # ML-KEM, ML-DSA, SLH-DSA for the post-quantum virtio-crypto backend
+  crypto_ss.add(leancrypto, files('pqc.c'))
+endif
 if have_afalg
   crypto_ss.add(if_true: files('afalg.c', 'cipher-afalg.c', 'hash-afalg.c'))
 endif

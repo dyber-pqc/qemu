@@ -19,10 +19,13 @@
 #
 # @asym: asymmetric encryption
 #
+# @__com.dyber_pq: post-quantum KEM or signature operation
+#     (QuantaVirt experimental extension, not in upstream QEMU)
+#
 # Since: 8.0
 ##
 { 'enum': 'QCryptodevBackendAlgoType',
-  'data': ['sym', 'asym']}
+  'data': ['sym', 'asym', '__com.dyber_pq']}
 
 ##
 # @QCryptodevBackendServiceType:
@@ -39,10 +42,17 @@
 #
 # @akcipher: Asymmetric Key Cipher service
 #
+# @__com.dyber_kem: post-quantum key encapsulation service (ML-KEM)
+#     (QuantaVirt experimental extension, not in upstream QEMU)
+#
+# @__com.dyber_sig: post-quantum signature service (ML-DSA, SLH-DSA)
+#     (QuantaVirt experimental extension, not in upstream QEMU)
+#
 # Since: 8.0
 ##
 { 'enum': 'QCryptodevBackendServiceType',
-  'data': ['cipher', 'hash', 'mac', 'aead', 'akcipher']}
+  'data': ['cipher', 'hash', 'mac', 'aead', 'akcipher',
+           '__com.dyber_kem', '__com.dyber_sig']}
 
 ##
 # @QCryptodevBackendType:

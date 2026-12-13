@@ -133,7 +133,7 @@ meson_options_help() {
   printf "%s\n" '  keyring         Linux keyring support'
   printf "%s\n" '  kvm             KVM acceleration support'
   printf "%s\n" '  l2tpv3          l2tpv3 network backend support'
-  printf "%s\n" '  leancrypto      leancrypto ML-KEM support (secret_mlkem objects)'
+  printf "%s\n" '  leancrypto      leancrypto post-quantum KEM and signatures'
   printf "%s\n" '  libcbor         libcbor support'
   printf "%s\n" '  libdaxctl       libdaxctl support'
   printf "%s\n" '  libdw           debuginfo support'

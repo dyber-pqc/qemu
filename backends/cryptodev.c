@@ -230,6 +230,12 @@ static int cryptodev_backend_account(CryptoDevBackend *backend,
         default:
             return -VIRTIO_CRYPTO_NOTSUPP;
         }
+    } else if (algtype == QCRYPTODEV_BACKEND_ALGO_TYPE___COM_DYBER_PQ) {
+        /* QuantaVirt post-quantum operations: throttled, not counted */
+        CryptoDevBackendPQOpInfo *pq_op_info = op_info->u.pq_op_info;
+
+        len = MIN((uint64_t)pq_op_info->src_len + pq_op_info->aux_len,
+                  INT_MAX);
     } else {
         error_report("Unsupported cryptodev alg type: %" PRIu32 "", algtype);
         return -VIRTIO_CRYPTO_NOTSUPP;
