@@ -121,7 +121,7 @@ static int qcrypto_pq_copy_out(const char *what, int ret, uint8_t *ptr,
  */
 typedef struct QCryptoPQSeedRng {
     const uint8_t *buf;
-    size_t len = 0;
+    size_t len;
 } QCryptoPQSeedRng;
 
 static int qcrypto_pq_seed_rng_generate(void *state, const uint8_t *addtl,
