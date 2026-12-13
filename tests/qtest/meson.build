@@ -145,6 +145,12 @@ else
 endif
 
 qtests_x86_64 = qtests_i386
+# QuantaVirt post-quantum virtio-crypto (the parts that need
+# cryptodev-backend-builtin-pq skip without leancrypto)
+if config_all_devices.has_key('CONFIG_VIRTIO_CRYPTO') and \
+   config_all_devices.has_key('CONFIG_I440FX')
+  qtests_x86_64 += ['virtio-crypto-pq-test']
+endif
 
 qtests_alpha = ['boot-serial-test'] + \
   qtests_filter + \

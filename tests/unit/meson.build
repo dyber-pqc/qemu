@@ -173,6 +173,12 @@ if have_system
     }
   endif
   tests += {'test-qdev': [qom, hwcore]}
+  if have_qcrypto_pq
+    # QuantaVirt post-quantum virtio-crypto backend, NIST ACVP vectors
+    tests += {'test-cryptodev-pq': [
+      meson.project_source_root() / 'backends/cryptodev-pq.c',
+      crypto, leancrypto]}
+  endif
 endif
 
 if have_ga and host_os == 'linux'
