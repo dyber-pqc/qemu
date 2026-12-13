@@ -324,12 +324,12 @@
 ##
 # @CryptodevBackendProperties:
 #
-# Properties for cryptodev-backend and cryptodev-backend-builtin
-# objects.
+# Properties for cryptodev-backend, cryptodev-backend-builtin and
+# cryptodev-backend-builtin-pq objects.
 #
 # @queues: the number of queues for the cryptodev backend.  Ignored
 #     for cryptodev-backend and must be 1 for
-#     cryptodev-backend-builtin.  (default: 1)
+#     cryptodev-backend-builtin(-pq).  (default: 1)
 #
 # @throttle-bps: limit total bytes per second (Since 8.0)
 #
@@ -1270,6 +1270,8 @@
     'colo-compare',
     'cryptodev-backend',
     'cryptodev-backend-builtin',
+    { 'name': 'cryptodev-backend-builtin-pq',
+      'if': 'CONFIG_QCRYPTO_PQ' },
     'cryptodev-backend-lkcf',
     { 'name': 'cryptodev-vhost-user',
       'if': 'CONFIG_VHOST_CRYPTO' },
@@ -1352,6 +1354,8 @@
       'colo-compare':               'ColoCompareProperties',
       'cryptodev-backend':          'CryptodevBackendProperties',
       'cryptodev-backend-builtin':  'CryptodevBackendProperties',
+      'cryptodev-backend-builtin-pq': { 'type': 'CryptodevBackendProperties',
+                                        'if': 'CONFIG_QCRYPTO_PQ' },
       'cryptodev-backend-lkcf':     'CryptodevBackendProperties',
       'cryptodev-vhost-user':       { 'type': 'CryptodevVhostUserProperties',
                                       'if': 'CONFIG_VHOST_CRYPTO' },
