@@ -20,6 +20,7 @@
 
 #include "hw/virtio/virtio.h"
 #include "hw/virtio/virtio-crypto.h"
+#include "hw/virtio/virtio-crypto-pq.h"
 #include "hw/core/qdev-properties.h"
 #include "standard-headers/linux/virtio_ids.h"
 #include "system/cryptodev-vhost.h"
@@ -46,6 +47,13 @@ static void virtio_crypto_free_create_session_req(VirtIOCryptoSessionReq *sreq)
         g_free(sreq->info.u.asym_sess_info.key);
         break;
 
+    case VIRTIO_CRYPTO_QV_KEM_CREATE_SESSION:
+    case VIRTIO_CRYPTO_QV_SIG_CREATE_SESSION:
+        virtio_crypto_pq_free_session_info(&sreq->info);
+        break;
+
+    case VIRTIO_CRYPTO_QV_KEM_DESTROY_SESSION:
+    case VIRTIO_CRYPTO_QV_SIG_DESTROY_SESSION:
     case VIRTIO_CRYPTO_CIPHER_DESTROY_SESSION:
     case VIRTIO_CRYPTO_HASH_DESTROY_SESSION:
     case VIRTIO_CRYPTO_MAC_DESTROY_SESSION:
@@ -420,6 +428,39 @@ static void virtio_crypto_handle_ctrl(VirtIODevice *vdev, VirtQueue *vq)
             }
             break;
 
+        case VIRTIO_CRYPTO_QV_KEM_CREATE_SESSION:
+        case VIRTIO_CRYPTO_QV_SIG_CREATE_SESSION:
+            /* QuantaVirt post-quantum extension */
+            sreq->cb = virtio_crypto_create_session_completion;
+            ret = virtio_crypto_pq_create_session(vcrypto, &ctrl, opcode,
+                                                  out_iov, out_num,
+                                                  &sreq->info);
+            if (ret == 0) {
+                ret = cryptodev_backend_create_session(vcrypto->cryptodev,
+                          &sreq->info, virtio_crypto_vq2q(queue_id),
+                          sreq->cb, sreq);
+            }
+            if (ret < 0) {
+                virtio_crypto_create_session_completion(sreq, ret);
+            }
+            break;
+
+        case VIRTIO_CRYPTO_QV_KEM_DESTROY_SESSION:
+        case VIRTIO_CRYPTO_QV_SIG_DESTROY_SESSION:
+            sreq->cb = virtio_crypto_destroy_session_completion;
+            if (!virtio_crypto_pq_negotiated(vcrypto)) {
+                virtio_crypto_destroy_session_completion(sreq,
+                                                -VIRTIO_CRYPTO_NOTSUPP);
+                break;
+            }
+            ret = virtio_crypto_handle_close_session(vcrypto,
+                   &ctrl.u.destroy_session, queue_id,
+                   sreq);
+            if (ret < 0) {
+                virtio_crypto_destroy_session_completion(sreq, ret);
+            }
+            break;
+
         case VIRTIO_CRYPTO_CIPHER_DESTROY_SESSION:
         case VIRTIO_CRYPTO_HASH_DESTROY_SESSION:
         case VIRTIO_CRYPTO_MAC_DESTROY_SESSION:
@@ -500,6 +541,8 @@ static void virtio_crypto_free_request(VirtIOCryptoReq *req)
             memset(op_info, 0, sizeof(*op_info));
             g_free(op_info);
         }
+    } else if (req->flags == QCRYPTODEV_BACKEND_ALGO_TYPE___COM_DYBER_PQ) {
+        virtio_crypto_pq_free_op(req->op_info.u.pq_op_info);
     }
 
     g_free(req->in_iov);
@@ -583,6 +626,8 @@ static void virtio_crypto_req_complete(void *opaque, int ret)
     } else if (req->flags == QCRYPTODEV_BACKEND_ALGO_TYPE_ASYM) {
         virtio_crypto_akcipher_input_data_helper(vdev, req, status,
                                              req->op_info.u.asym_op_info);
+    } else if (req->flags == QCRYPTODEV_BACKEND_ALGO_TYPE___COM_DYBER_PQ) {
+        status = virtio_crypto_pq_complete(req, status);
     }
     stb_p(&req->in->status, status);
     virtqueue_push(req->vq, &req->elem, req->in_len);
@@ -911,6 +956,19 @@ virtio_crypto_handle_request(VirtIOCryptoReq *request)
         ret = virtio_crypto_handle_asym_req(vcrypto,
                          &req.u.akcipher_req, op_info,
                          out_iov, out_num);
+        goto check_result;
+
+    case VIRTIO_CRYPTO_QV_KEM_KEYGEN:
+    case VIRTIO_CRYPTO_QV_KEM_ENCAPS:
+    case VIRTIO_CRYPTO_QV_KEM_DECAPS:
+    case VIRTIO_CRYPTO_QV_SIG_KEYGEN:
+    case VIRTIO_CRYPTO_QV_SIG_SIGN:
+    case VIRTIO_CRYPTO_QV_SIG_VERIFY:
+        /* QuantaVirt post-quantum extension */
+        op_info->algtype = request->flags =
+            QCRYPTODEV_BACKEND_ALGO_TYPE___COM_DYBER_PQ;
+        ret = virtio_crypto_pq_handle_data_req(request, &req,
+                                               out_iov, out_num);
 
 check_result:
         /* Serious errors, need to reset virtio crypto device */
@@ -1002,7 +1060,7 @@ static uint64_t virtio_crypto_get_features(VirtIODevice *vdev,
                                            uint64_t features,
                                            Error **errp)
 {
-    return features;
+    return virtio_crypto_pq_get_features(VIRTIO_CRYPTO(vdev), features);
 }
 
 static void virtio_crypto_reset(VirtIODevice *vdev)
@@ -1036,6 +1094,7 @@ static uint32_t virtio_crypto_init_services(uint32_t qservices)
     if (qservices & (1 << QCRYPTODEV_BACKEND_SERVICE_TYPE_AKCIPHER)) {
         vservices |= (1 << VIRTIO_CRYPTO_SERVICE_AKCIPHER);
     }
+    vservices |= virtio_crypto_pq_init_services(qservices);
 
     return vservices;
 }
@@ -1075,6 +1134,10 @@ static void virtio_crypto_device_realize(DeviceState *dev, Error **errp)
     } else if (cryptodev_backend_is_used(vcrypto->cryptodev)) {
         error_setg(errp, "can't use already used cryptodev backend: %s",
                    object_get_canonical_path_component(OBJECT(vcrypto->conf.cryptodev)));
+        return;
+    }
+
+    if (!virtio_crypto_pq_realize(vcrypto, errp)) {
         return;
     }
 
@@ -1145,6 +1208,8 @@ static const VMStateDescription vmstate_virtio_crypto = {
 static const Property virtio_crypto_properties[] = {
     DEFINE_PROP_LINK("cryptodev", VirtIOCrypto, conf.cryptodev,
                      TYPE_CRYPTODEV_BACKEND, CryptoDevBackend *),
+    /* QuantaVirt experimental post-quantum services */
+    DEFINE_PROP_BOOL("x-quantavirt-pq", VirtIOCrypto, qv_pq, false),
 };
 
 static void virtio_crypto_get_config(VirtIODevice *vdev, uint8_t *config)
@@ -1158,7 +1223,8 @@ static void virtio_crypto_get_config(VirtIODevice *vdev, uint8_t *config)
      */
     stl_le_p(&crypto_cfg.status, c->status);
     stl_le_p(&crypto_cfg.max_dataqueues, c->max_queues);
-    stl_le_p(&crypto_cfg.crypto_services, c->conf.crypto_services);
+    stl_le_p(&crypto_cfg.crypto_services,
+             virtio_crypto_pq_visible_services(c, c->conf.crypto_services));
     stl_le_p(&crypto_cfg.cipher_algo_l, c->conf.cipher_algo_l);
     stl_le_p(&crypto_cfg.cipher_algo_h, c->conf.cipher_algo_h);
     stl_le_p(&crypto_cfg.hash_algo, c->conf.hash_algo);
@@ -1170,7 +1236,8 @@ static void virtio_crypto_get_config(VirtIODevice *vdev, uint8_t *config)
     stq_le_p(&crypto_cfg.max_size, c->conf.max_size);
     stl_le_p(&crypto_cfg.akcipher_algo, c->conf.akcipher_algo);
 
-    memcpy(config, &crypto_cfg, c->config_size);
+    memcpy(config, &crypto_cfg, MIN(c->config_size, sizeof(crypto_cfg)));
+    virtio_crypto_pq_get_config(c, config);
 }
 
 static bool virtio_crypto_started(VirtIOCrypto *c, uint8_t status)

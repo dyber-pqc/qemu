@@ -27,6 +27,7 @@
 #include "qemu/throttle.h"
 #include "qom/object.h"
 #include "qapi/qapi-types-cryptodev.h"
+#include "system/cryptodev-pq.h"
 
 /**
  * CryptoDevBackend:
@@ -108,6 +109,8 @@ typedef struct CryptoDevBackendSessionInfo {
     union {
         CryptoDevBackendSymSessionInfo sym_sess_info;
         CryptoDevBackendAsymSessionInfo asym_sess_info;
+        /* QuantaVirt: VIRTIO_CRYPTO_QV_*_CREATE_SESSION */
+        CryptoDevBackendPQSessionInfo pq_sess_info;
     } u;
     uint64_t session_id;
 } CryptoDevBackendSessionInfo;
@@ -187,6 +190,8 @@ typedef struct CryptoDevBackendOpInfo {
     union {
         CryptoDevBackendSymOpInfo *sym_op_info;
         CryptoDevBackendAsymOpInfo *asym_op_info;
+        /* QuantaVirt: algtype QCRYPTODEV_BACKEND_ALGO_TYPE___COM_DYBER_PQ */
+        CryptoDevBackendPQOpInfo *pq_op_info;
     } u;
     QTAILQ_ENTRY(CryptoDevBackendOpInfo) next;
 } CryptoDevBackendOpInfo;
@@ -240,6 +245,9 @@ struct CryptoDevBackendConf {
     uint32_t mac_algo_h;
     uint32_t aead_algo;
     uint32_t akcipher_algo;
+    /* QuantaVirt post-quantum masks (1 << VIRTIO_CRYPTO_QV_KEM_* / _SIG_*) */
+    uint32_t qv_kem_algo;
+    uint32_t qv_sig_algo;
     /* Maximum length of cipher key */
     uint32_t max_cipher_key_len;
     /* Maximum length of authenticated key */
