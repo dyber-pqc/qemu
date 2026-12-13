@@ -180,6 +180,38 @@ jobs:
             grep -E "^ok .*/mlkem768-unavailable" hpke.tap | grep -v SKIP
           fi
 
+      - name: Post-quantum virtio-crypto (ACVP unit test, device qtest)
+        run: |
+          cd build
+          make -j"$(nproc)" tests/qtest/virtio-crypto-pq-test
+          QTEST_QEMU_BINARY=./qemu-system-x86_64 \
+            ./tests/qtest/virtio-crypto-pq-test --tap --verbose 2>&1 |
+            tee virtio-crypto-pq.tap
+          if grep -E "^not ok" virtio-crypto-pq.tap; then exit 1; fi
+          # A device without x-quantavirt-pq is plain virtio-crypto
+          grep -E "^ok .*/virtio-crypto-pq/off\$" virtio-crypto-pq.tap |
+            grep -v SKIP
+          grep -E "^ok .*/virtio-crypto-pq/needs-pq-backend\$" \
+            virtio-crypto-pq.tap | grep -v SKIP
+          if [ "${{ matrix.pqtls }}" = "true" ]; then
+            # Every test ran, none skipped
+            if grep -E "^ok .*# SKIP" virtio-crypto-pq.tap; then exit 1; fi
+            test "$(grep -cE '^ok ' virtio-crypto-pq.tap)" -eq 10
+            ./tests/unit/test-cryptodev-pq --tap --verbose 2>&1 |
+              tee cryptodev-pq.tap
+            if grep -E "^not ok|# SKIP" cryptodev-pq.tap; then exit 1; fi
+            # 21 NIST ACVP vectors (FIPS 203/204/205), 28 tests in all
+            test "$(grep -cE '^ok .*/cryptodev-pq/kat/' cryptodev-pq.tap)" -eq 21
+            test "$(grep -cE '^ok ' cryptodev-pq.tap)" -eq 28
+            ./qemu-system-x86_64 -object cryptodev-backend-builtin-pq,help
+          else
+            # Without leancrypto there is no backend and no unit test
+            test ! -e tests/unit/test-cryptodev-pq
+            grep -E "^ok .*/virtio-crypto-pq/kat # SKIP" virtio-crypto-pq.tap
+            if ./qemu-system-x86_64 -object cryptodev-backend-builtin-pq,help \
+                2>/dev/null; then exit 1; fi
+          fi
+
       - name: Migration TLS qtests
         run: |
           cd build
