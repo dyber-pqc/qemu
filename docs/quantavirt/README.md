@@ -212,7 +212,8 @@ one configuration.
   images, user-mode networking with `hostfwd` (slirp), VNC, QMP, the NBD
   server for backup exports, `qemu-img`/`qemu-io`/`qemu-nbd`, zstd,
   seccomp, and TPM 2.0 devices with the emulator and passthrough backends
-  (see [quantatpm.md](quantatpm.md)). Everything else is not compiled: vmdk, vdi, vhdx, vpc, vvfat,
+  (see [quantatpm.md](quantatpm.md)). Everything else is not compiled:
+  vmdk, vdi, vhdx, vpc, vvfat,
   dmg, cloop, bochs, qed, parallels and qcow1; curl, ssh, iSCSI, NFS and
   Gluster backends; vhost-user and vhost-vdpa; l2tpv3, vde, netmap and
   passt; io_uring; audio; USB passthrough; smartcards; every display other
@@ -581,6 +582,23 @@ the card is a host-side change only; guests do not change.
   existing deployment on distro GnuTLS, so it stays an explicit
   per-credentials opt-in. QuantaVirt turns it on from the agent.
 * A "prefer PQ" mode: blocked by GnuTLS issue #1828 (see item 1).
+
+## TPMs in virtual machines
+
+A guide to running server and BMC VMs with a post-quantum TPM 2.0:
+
+* [quantatpm.md](quantatpm.md): start here; installing and the first VM
+* [quantatpm-server.md](quantatpm-server.md): q35 with UEFI, measured boot,
+  attestation, passthrough
+* [quantatpm-bmc.md](quantatpm-bmc.md): AST2600 with the TPM on I2C
+* [quantatpm-pqc.md](quantatpm-pqc.md): ML-KEM and ML-DSA through TPM
+  commands, with an example client
+* [quantatpm-operations.md](quantatpm-operations.md): state, backup,
+  snapshots, live migration, security
+* [quantatpm-testing.md](quantatpm-testing.md): checking a guest, and the
+  automated tests
+* [quantatpm-troubleshooting.md](quantatpm-troubleshooting.md): messages and
+  response codes
 
 ## How the QuantaVirt agent should use this build
 
