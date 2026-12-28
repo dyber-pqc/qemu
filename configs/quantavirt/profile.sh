@@ -12,15 +12,29 @@
 #   qcow2/raw on local files, Ceph RBD, CD-ROM images, user-mode
 #   networking with hostfwd (slirp), VNC with TLS, QMP, the NBD server
 #   (backup exports), qemu-img/qemu-io/qemu-nbd, zstd (qcow2 and multifd
-#   compression), and the seccomp sandbox.
+#   compression), the seccomp sandbox, and TPM 2.0 devices with the
+#   emulator (swtpm, quantatpm-sim) and passthrough backends.
 # Gone, among others: every other disk format (vmdk, vdi, vhdx, vpc,
 # vvfat, dmg, cloop, bochs, qed, parallels, qcow1), curl/ssh/iscsi/nfs/
 # gluster block backends, vhost-user and vhost-vdpa, l2tpv3/vde/netmap/
 # passt, io_uring, audio, USB passthrough, smartcards, every display
-# other than VNC, the guest agent, TPM, 9p, plugins, documentation.
+# other than VNC, the guest agent, 9p, plugins, documentation.
+#
+# QUANTAVIRT_PROFILE picks one of two profiles:
+#   release (default)  what QuantaVirt hosts run;
+#   dev                the same plus qemu-system-arm, whose ast2600-evb
+#                      machine runs BMC firmware. For evaluation and
+#                      development, see docs/quantavirt/quantatpm.md.
+
+QUANTAVIRT_PROFILE=${QUANTAVIRT_PROFILE:-release}
 
 QUANTAVIRT_TARGETS=x86_64-softmmu,aarch64-softmmu
 QUANTAVIRT_TARGETS+=,mips-softmmu,mipsel-softmmu,mips64-softmmu,mips64el-softmmu
+case "$QUANTAVIRT_PROFILE" in
+    release) ;;
+    dev) QUANTAVIRT_TARGETS+=,arm-softmmu ;;
+    *) echo "unknown QUANTAVIRT_PROFILE '$QUANTAVIRT_PROFILE'" >&2; exit 1 ;;
+esac
 
 QUANTAVIRT_CONFIGURE_OPTS=(
     --target-list="$QUANTAVIRT_TARGETS"
@@ -30,6 +44,7 @@ QUANTAVIRT_CONFIGURE_OPTS=(
     --enable-kvm
     --enable-tcg
     --enable-seccomp
+    --enable-tpm
     --enable-gnutls
     --disable-nettle
     --disable-gcrypt
@@ -64,6 +79,9 @@ QUANTAVIRT_BINARIES=(
     qemu-nbd
     qemu-storage-daemon
 )
+if [ "$QUANTAVIRT_PROFILE" = dev ]; then
+    QUANTAVIRT_BINARIES+=(qemu-system-arm)
+fi
 
 # Post-quantum TLS stack bundled into the package: Ubuntu 24.04's GnuTLS
 # (3.8.3) has no ML-KEM.  Versions and source checksums are pinned.

@@ -10,6 +10,9 @@
 #    job also builds the QuantaVNC viewer and checks it against QEMU's
 #    VNC server (tests/quantavirt/vnc-pq-tls.py, checks D, E and F).
 #
+# A third job builds the dev profile and boots AST2600 and q35 guests with a
+# TPM (docs/quantavirt/quantatpm.md), using swtpm.
+#
 # Every third-party action is pinned by commit SHA.
 
 name: QuantaVirt CI
@@ -310,4 +313,88 @@ jobs:
           path: |
             build/meson-logs/
             build/*.tap
+          if-no-files-found: ignore
+
+  tpm:
+    name: TPM guests (AST2600, q35)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 1G
+      QUANTAVIRT_PROFILE: dev
+      # swtpm, so the post-quantum test is skipped: quantatpm-sim is tested
+      # with these same files in its own repository.
+      QUANTATPM_SIM: swtpm
+      QUANTATPM_GUEST: ${{ github.workspace }}/tpm-guest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install build dependencies
+        run: |
+          . configs/quantavirt/profile.sh
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            "${QUANTAVIRT_BUILD_PACKAGES[@]}" ccache libgnutls28-dev \
+            swtpm tpm2-tools libtss2-tcti-device0t64 busybox-static cpio
+
+      - name: Allow KVM
+        run: sudo chmod 666 /dev/kvm || true
+
+      - name: Restore ccache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-tpm-${{ github.sha }}
+          restore-keys: ccache-tpm-
+
+      - name: Build
+        run: |
+          . configs/quantavirt/profile.sh
+          mkdir build
+          cd build
+          # The dev profile, less the emulators these tests do not use
+          ../configure "${QUANTAVIRT_CONFIGURE_OPTS[@]}" \
+            --target-list=x86_64-softmmu,arm-softmmu || {
+            tail -100 meson-logs/meson-log.txt; exit 1; }
+          make -j"$(nproc)"
+
+      - name: Save ccache
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-tpm-${{ github.sha }}
+
+      - name: TPM qtests
+        run: |
+          cd build
+          run() {
+            make -j"$(nproc)" "tests/qtest/$2"
+            QTEST_QEMU_BINARY=./qemu-system-$1 "./tests/qtest/$2" --tap |
+              tee tpm-qtest.tap
+            if grep -E "^not ok" tpm-qtest.tap; then return 1; fi
+          }
+          run x86_64 tpm-crb-test
+          run x86_64 tpm-crb-swtpm-test
+          run x86_64 tpm-tis-test
+          run x86_64 tpm-tis-swtpm-test
+          run arm tpm-tis-i2c-test
+
+      - name: Build the q35 guest
+        run: tests/quantavirt/build-tpm-guest.sh "$QUANTATPM_GUEST"
+
+      - name: Boot the guests
+        run: tests/quantavirt/run-tpm-guests.sh build
+
+      - name: Upload test logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: logs-tpm
+          path: |
+            build/tests/functional/
+            !build/tests/functional/**/scratch
           if-no-files-found: ignore
