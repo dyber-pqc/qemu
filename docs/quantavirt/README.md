@@ -210,16 +210,20 @@ one configuration.
   `--without-default-features` and turns on only what the agent uses:
   q35/virt with KVM (TCG for tests), qcow2/raw on files, Ceph RBD, CD-ROM
   images, user-mode networking with `hostfwd` (slirp), VNC, QMP, the NBD
-  server for backup exports, `qemu-img`/`qemu-io`/`qemu-nbd`, zstd, and
-  seccomp. Everything else is not compiled: vmdk, vdi, vhdx, vpc, vvfat,
+  server for backup exports, `qemu-img`/`qemu-io`/`qemu-nbd`, zstd,
+  seccomp, and TPM 2.0 devices with the emulator and passthrough backends
+  (see [quantatpm.md](quantatpm.md)). Everything else is not compiled: vmdk, vdi, vhdx, vpc, vvfat,
   dmg, cloop, bochs, qed, parallels and qcow1; curl, ssh, iSCSI, NFS and
   Gluster backends; vhost-user and vhost-vdpa; l2tpv3, vde, netmap and
   passt; io_uring; audio; USB passthrough; smartcards; every display other
-  than VNC; the guest agent; TPM; 9p; plugins. Extra hardening flags:
+  than VNC; the guest agent; 9p; plugins. Extra hardening flags:
   `-fstack-clash-protection -fcf-protection=full`, non-executable stack,
   on top of QEMU's PIE, full RELRO, stack protector and FORTIFY.
   The upstream-default CI build had no slirp at all, so the agent's
   `-netdev user,...,hostfwd=...` would not have started there.
+  `QUANTAVIRT_PROFILE=dev` adds `qemu-system-arm`, whose `ast2600-evb`
+  machine runs BMC firmware. It is a separate package, with `-dev` in its
+  name, for evaluation and development.
 * **Package:** `scripts/quantavirt/build-package.sh` builds nettle,
   leancrypto and GnuTLS (versions and source SHA-256 pinned in the
   profile, a mismatching tarball is refused) and QEMU into

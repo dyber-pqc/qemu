@@ -13,7 +13,7 @@
 # Usage: build-package.sh OUTDIR
 #
 # Environment: JOBS (default nproc), SOURCE_DATE_EPOCH (default: the commit
-# time of HEAD).
+# time of HEAD), QUANTAVIRT_PROFILE (release or dev, default release).
 
 set -euo pipefail
 
@@ -37,6 +37,9 @@ describe=$(git -C "$src" describe --tags --always --dirty 2>/dev/null ||
            echo "$commit")
 arch=$(uname -m)
 name="quantavirt-qemu-${version}-${commit:0:12}-ubuntu24.04-${arch}"
+if [ "$QUANTAVIRT_PROFILE" != release ]; then
+    name+="-$QUANTAVIRT_PROFILE"
+fi
 
 if [ -e "$prefix" ] && [ -n "$(ls -A "$prefix")" ]; then
     echo "$prefix is not empty; build in a fresh container" >&2
@@ -103,6 +106,7 @@ done
 mkdir -p share/quantavirt
 {
     echo "name: $name"
+    echo "profile: $QUANTAVIRT_PROFILE"
     echo "qemu-version: $version"
     echo "git-describe: $describe"
     echo "git-commit: $commit"

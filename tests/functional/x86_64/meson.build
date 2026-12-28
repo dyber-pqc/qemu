@@ -5,6 +5,7 @@ test_x86_64_timeouts = {
   'intel_iommu': 300,
   'kvm_xen' : 180,
   'netdev_ethtool' : 180,
+  'q35_quantatpm' : 900,
   'replay' : 480,
   'virtio_balloon': 120,
 }
@@ -39,6 +40,7 @@ tests_x86_64_system_thorough = [
   'multiprocess',
   'netdev_ethtool',
   'nvme_migration',
+  'q35_quantatpm',
   'replay',
   'reverse_debug',
   'tuxrun',

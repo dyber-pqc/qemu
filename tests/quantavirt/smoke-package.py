@@ -192,10 +192,25 @@ def check_features(tree):
 
     devices = run(qemu, '-device', 'help').stdout
     for gone in ('usb-host', 'usb-redir', 'ccid-card', 'virtio-9p-pci',
-                 'vhost-user-fs-pci', 'tpm-tis'):
+                 'vhost-user-fs-pci'):
         check(f'"{gone}"' not in devices, f'device {gone} is not built')
-    for need in ('virtio-net-pci', 'virtio-blk-pci', 'ide-cd'):
+    for need in ('virtio-net-pci', 'virtio-blk-pci', 'ide-cd', 'tpm-crb',
+                 'tpm-tis'):
         check(f'"{need}"' in devices, f'device {need} is built')
+    out = run(qemu, '-tpmdev', 'help')
+    backends = out.stdout + out.stderr
+    for need in ('emulator', 'passthrough'):
+        check(need in backends, f'TPM backend {need} is built')
+
+    # The dev profile adds the Arm emulator for BMC images
+    arm = f'{tree}/bin/qemu-system-arm'
+    if os.path.basename(os.path.realpath(tree)).endswith('-dev'):
+        check('ast2600-evb' in run(arm, '-machine', 'help').stdout,
+              'qemu-system-arm has the ast2600-evb machine')
+        check('"tpm-tis-i2c"' in run(arm, '-device', 'help').stdout,
+              'qemu-system-arm has the I2C TPM')
+    else:
+        check(not os.path.exists(arm), 'no qemu-system-arm in a release')
 
     help_text = run(f'{tree}/bin/qemu-img', '--help').stdout
     # "Supported image formats:", a blank line, then the names on the
