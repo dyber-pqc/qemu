@@ -14,7 +14,7 @@ Three things to look at first:
 |---|---|
 | `Could not connect to 'chrtpm'`, or `Failed to connect to …sock` | The simulator is not running. It ends with each VM; start it again. |
 | `TPM result for CMD_INIT: 0x9` | Another simulator uses the same state directory. Give each VM its own. |
-| `-tpmdev` or `tpm-crb` is unknown | This QEMU has no TPM support. Use a package newer than `quantavirt-v11.1.4-3`, or build it. |
+| `-tpmdev` or `tpm-crb` is unknown | This QEMU has no TPM support. Use `quantavirt-v11.1.4-4` or later, or build it. |
 | `qemu-system-arm: not found` | It is only in the `-dev` package. |
 | `Bus 'aspeed.i2c.bus.12' not found` | The machine is not an AST2600. Check `-M`. |
 | `at most one TPM device is permitted` | Two `-device tpm-…` options |

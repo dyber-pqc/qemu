@@ -72,11 +72,10 @@ fast; without it they work, slowly. BMC VMs do not use it.
 
 ### QEMU
 
-**Package.** [Releases](https://github.com/dyber-pqc/qemu/releases) newer
-than `quantavirt-v11.1.4-3` have the TPM devices, and come with a second
+**Package.** [Releases](https://github.com/dyber-pqc/qemu/releases) from
+`quantavirt-v11.1.4-4` on have the TPM devices, and come with a second
 package that has `-dev` in its name and adds `qemu-system-arm` for BMC images.
-If there is none yet, build from source as described below. Check a package
-against its `.sha256` file and unpack it anywhere:
+Check a package against its `.sha256` file and unpack it anywhere:
 
 ```sh
 sudo apt install libglib2.0-0t64 libpixman-1-0 libfdt1 zlib1g libzstd1 \
