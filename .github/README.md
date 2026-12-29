@@ -43,9 +43,11 @@ refuses that session and reports what every session used.
 | **Attack surface** | Default build: dozens of disk formats, network backends, displays, audio, USB passthrough | Only what QuantaVirt uses: qcow2/raw/RBD, slirp, VNC, QMP, NBD server, seccomp |
 | **Hardening** | Distro defaults | PIE, full RELRO, stack clash and CET protection on every binary |
 | **Builds** | Distro packages | One relocatable tarball from a pinned container and package snapshot, built twice and compared byte for byte |
+| **At power-on** | The SeaBIOS text or the TianoCore logo | The Dyber duck, for BIOS and UEFI VMs; `-boot menu=off` turns it off for BIOS |
 
-All of it is opt-in or additive. Without `require-pq-kex` QEMU behaves
-exactly as upstream, and every upstream command line still works.
+Apart from that boot picture, which adds two to three seconds to the start
+of a PC VM, all of it is opt-in or additive. Every upstream command line still
+works.
 
 ## Use it
 
