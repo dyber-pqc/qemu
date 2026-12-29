@@ -167,12 +167,54 @@ static void test_fw_cfg_boot_menu(void)
     QFWCFG *fw_cfg;
     QTestState *s;
 
-    s = qtest_init("");
+    s = qtest_init("-boot menu=off");
     fw_cfg = pc_fw_cfg_init(s);
 
     g_assert_cmpint(qfw_cfg_get_u16(fw_cfg, FW_CFG_BOOT_MENU), ==, boot_menu);
     pc_fw_cfg_uninit(fw_cfg);
     qtest_quit(s);
+}
+
+/* QuantaVirt: PC machines show a splash picture unless -boot says otherwise */
+static void test_fw_cfg_default_splash(void)
+{
+    static const struct {
+        const char *args;
+        bool splash;
+    } cases[] = {
+        { "", true },
+        { "-boot order=d", true },
+        { "-boot menu=off", false },
+        { "-boot menu=on", false },
+        { "-boot splash-time=12", false },
+        { "-nographic", false },
+        { "-M isapc -cpu 486", false },
+    };
+
+    for (int i = 0; i < ARRAY_SIZE(cases); i++) {
+        QTestState *s = qtest_init(cases[i].args);
+        QFWCFG *fw_cfg = pc_fw_cfg_init(s);
+        uint16_t wait = 0;
+        uint8_t magic[2] = { 0 };
+        size_t size;
+
+        size = qfw_cfg_get_file(fw_cfg, "bootsplash.jpg", magic,
+                                sizeof(magic));
+        if (cases[i].splash) {
+            g_assert_cmpint(size, >, sizeof(magic));
+            g_assert_cmphex(magic[0], ==, 0xff);
+            g_assert_cmphex(magic[1], ==, 0xd8);
+            g_assert_cmpint(qfw_cfg_get_u16(fw_cfg, FW_CFG_BOOT_MENU), ==, 1);
+            size = qfw_cfg_get_file(fw_cfg, "etc/boot-menu-wait",
+                                    &wait, sizeof(wait));
+            g_assert_cmpint(size, ==, sizeof(wait));
+            g_assert_cmpint(le16_to_cpu(wait), ==, 1500);
+        } else {
+            g_assert_cmpint(size, ==, 0);
+        }
+        pc_fw_cfg_uninit(fw_cfg);
+        qtest_quit(s);
+    }
 }
 
 static void test_fw_cfg_reboot_timeout(void)
@@ -246,6 +288,7 @@ int main(int argc, char **argv)
     qtest_add_func("fw_cfg/max_cpus", test_fw_cfg_max_cpus);
     qtest_add_func("fw_cfg/numa", test_fw_cfg_numa);
     qtest_add_func("fw_cfg/boot_menu", test_fw_cfg_boot_menu);
+    qtest_add_func("fw_cfg/default_splash", test_fw_cfg_default_splash);
     qtest_add_func("fw_cfg/reboot_timeout", test_fw_cfg_reboot_timeout);
     qtest_add_func("fw_cfg/no_reboot_timeout", test_fw_cfg_no_reboot_timeout);
     qtest_add_func("fw_cfg/splash_time", test_fw_cfg_splash_time);

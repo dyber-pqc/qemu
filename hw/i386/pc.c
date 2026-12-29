@@ -24,6 +24,7 @@
 
 #include "qemu/osdep.h"
 #include "qemu/units.h"
+#include "qemu/datadir.h"
 #include "exec/target_page.h"
 #include "hw/i386/pc.h"
 #include "hw/char/serial-isa.h"
@@ -732,6 +733,38 @@ static hwaddr pc_max_used_gpa(PCMachineState *pcms, uint64_t pci_hole64_size)
 #define AMD_ABOVE_1TB_START  (AMD_HT_END + 1)
 #define AMD_HT_SIZE          (AMD_ABOVE_1TB_START - AMD_HT_START)
 
+/*
+ * QuantaVirt: show the boot splash picture at power-on.
+ *
+ * SeaBIOS shows a picture only while its boot menu waits for a key, and
+ * EDK II shows its logo for as long as the same menu timeout, so the splash
+ * needs the menu on for a short time.  Any of -boot menu=, splash= and
+ * splash-time= turns this default off, as do -nographic and -kernel.
+ */
+#define PC_BOOT_SPLASH "quantavirt-splash.jpg"
+#define PC_BOOT_SPLASH_TIME_MS 1500
+
+static void pc_default_boot_splash(MachineState *machine)
+{
+    BootConfiguration *boot = &machine->boot_config;
+    g_autofree char *path = NULL;
+
+    if (boot->has_menu || boot->splash || boot->has_splash_time ||
+        !machine->enable_graphics || machine->kernel_filename) {
+        return;
+    }
+    /* qemu_find_file() also looks in the working directory: refuse that. */
+    path = qemu_find_file(QEMU_FILE_TYPE_BIOS, PC_BOOT_SPLASH);
+    if (!path || !qemu_data_dir_contains(path)) {
+        return;
+    }
+    boot->has_menu = true;
+    boot->menu = true;
+    boot->splash = g_steal_pointer(&path);
+    boot->has_splash_time = true;
+    boot->splash_time = PC_BOOT_SPLASH_TIME_MS;
+}
+
 void pc_memory_init(PCMachineState *pcms,
                     MemoryRegion *system_memory,
                     MemoryRegion *rom_memory,
@@ -885,6 +918,9 @@ void pc_memory_init(PCMachineState *pcms,
                                             1);
     }
 
+    if (pcmc->pci_enabled) {
+        pc_default_boot_splash(machine);
+    }
     fw_cfg = fw_cfg_arch_create(machine,
                                 x86ms->boot_cpus, x86ms->apic_id_limit);
 
