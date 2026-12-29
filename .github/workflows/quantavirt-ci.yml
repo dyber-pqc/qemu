@@ -250,6 +250,13 @@ jobs:
               ./tests/qtest/quantavirt-tls-test --tap --verbose
           done
 
+      - name: Firmware configuration qtest (default boot picture)
+        run: |
+          cd build
+          ninja tests/qtest/fw_cfg-test
+          QTEST_QEMU_BINARY=./qemu-system-x86_64 \
+            ./tests/qtest/fw_cfg-test --tap
+
       - name: Verified boot images (/dev/fdset, sealed-boot-images)
         run: |
           python3 tests/quantavirt/boot-image-fdset.py \

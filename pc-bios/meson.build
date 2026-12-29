@@ -63,6 +63,7 @@ blobs = [
   'efi-e1000e.rom',
   'efi-vmxnet3.rom',
   'qemu-nsis.bmp',
+  'quantavirt-splash.jpg',
   'multiboot_dma.bin',
   'linuxboot_dma.bin',
   'kvmvapic.bin',

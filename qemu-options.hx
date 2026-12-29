@@ -710,6 +710,10 @@ SRST
     supported by the SVGA mode, so the recommended is 320x240, 640x480,
     800x640.
 
+    This QuantaVirt build shows its own splash picture for 1.5 seconds on
+    the i440fx and q35 machines when none of menu, splash and splash-time
+    is given; menu=off turns that off.
+
     A timeout could be passed to bios, guest will pause for rb\_timeout
     ms when boot failed, then reboot. If rb\_timeout is '-1', guest will
     not reboot, qemu passes '-1' to bios by default. Currently Seabios
