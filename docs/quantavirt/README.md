@@ -583,6 +583,37 @@ the card is a host-side change only; guests do not change.
   per-credentials opt-in. QuantaVirt turns it on from the agent.
 * A "prefer PQ" mode: blocked by GnuTLS issue #1828 (see item 1).
 
+## Boot picture
+
+VMs show the Dyber duck at power-on, before their own system loads.
+
+* **BIOS (i440fx, q35):** QEMU installs `pc-bios/quantavirt-splash.jpg` and
+  hands it to SeaBIOS for 1.5 seconds. SeaBIOS shows a picture only while its
+  boot menu waits, so ESC opens that menu meanwhile. `-boot menu=off` turns
+  the picture and the menu off. Any other `menu=`, `splash=` or
+  `splash-time=` replaces the default, and `-nographic` and `-kernel` skip
+  it. QEMU takes the picture only from its own firmware directory.
+* **UEFI:** the `edk2-x86_64-code.fd`, `edk2-x86_64-secure-code.fd`,
+  `edk2-aarch64-code.fd` and `edk2-aarch64-secure-code.fd` in this tree have
+  the duck (`roms/quantavirt/Logo.bmp`) in place of the TianoCore logo. They
+  are built here from QEMU's pinned EDK II and `roms/edk2-build.config`. A
+  distribution's OVMF shows its own logo.
+* **Cost:** a VM starts about 1.7 seconds later with SeaBIOS. On q35 and
+  i440fx, EDK II waits for the same time, rounded up to 2 seconds. The
+  aarch64 `virt` machine does not wait.
+* **TPM:** firmware is measured into PCR 0, so a VM that moves to these
+  images gets a new PCR 0, as with every firmware update. Secrets sealed to
+  the old value have to be sealed again.
+
+`scripts/quantavirt/make-boot-logo.py` draws both pictures from the logo.
+After changing `Logo.bmp`, push to a `quantavirt-*` branch and commit the
+images the `quantavirt-firmware.yml` workflow built.
+
+*Tests:* `tests/quantavirt/boot-splash.py` compares the screen of real VMs
+with the logo: SeaBIOS by default, with `menu=off`, with `-nographic` and with
+a picture planted in the working directory, and each of the four EDK II
+images. CI runs it on the release package. `fw_cfg-test` checks the options.
+
 ## TPMs in virtual machines
 
 A guide to running server and BMC VMs with a post-quantum TPM 2.0:
@@ -620,10 +651,9 @@ A guide to running server and BMC VMs with a post-quantum TPM 2.0:
   `50-edk2-aarch64-secure.json`). QEMU's own aarch64 build has no Secure
   Boot. The QuantaVirt QEMU build is `[build.armvirt.aa64.secure]` in
   `roms/edk2-build.config` (ArmVirtQemu with `SECURE_BOOT_ENABLE` and the
-  3 MiB layout, from the pinned `roms/edk2`); the
-  `quantavirt-firmware.yml` workflow builds it twice and requires both
-  builds and the committed `pc-bios/edk2-aarch64-secure-code.fd.bz2` to be
-  identical.
+  3 MiB layout, from the pinned `roms/edk2`). The
+  `quantavirt-firmware.yml` workflow builds these four images twice and
+  requires both builds and the committed blobs to be identical.
 * VNC: today the agent starts `-vnc :N` without TLS. With this build it
   should create `tls-creds-x509,...,require-pq-kex=on` and start
   `-vnc :N,tls-creds=...` (VeNCrypt X509) for QuantaVNC viewers.
