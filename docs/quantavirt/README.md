@@ -38,7 +38,7 @@ take later or never.
   QuantaVirt-specific is committed there.
 * `quantavirt` (the default branch) is **the latest upstream stable release
   tag plus the QuantaVirt patch series**. It currently starts at
-  **v11.1.4**.
+  **v11.1.5**.
 * The patch series stays small and self-contained. New code goes into new
   files where possible (`crypto/tlspq.c`,
   `tests/unit/test-crypto-tlssession-pq.c`, `tests/quantavirt/`), and edits

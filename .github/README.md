@@ -14,14 +14,14 @@
   <a href="../COPYING"><img src="https://img.shields.io/badge/license-GPL--2.0-blue.svg" alt="License: GPL-2.0"></a>
   <a href="https://csrc.nist.gov/pubs/fips/203/final"><img src="https://img.shields.io/badge/PQC-X25519MLKEM768-green.svg" alt="PQC: X25519MLKEM768"></a>
   <a href="https://csrc.nist.gov/projects/post-quantum-cryptography"><img src="https://img.shields.io/badge/NIST-FIPS%20203-orange.svg" alt="NIST FIPS 203"></a>
-  <a href="https://gitlab.com/qemu-project/qemu/-/tags/v11.1.4"><img src="https://img.shields.io/badge/based%20on-QEMU%2011.1.4-lightgrey.svg" alt="Based on QEMU 11.1.4"></a>
+  <a href="https://gitlab.com/qemu-project/qemu/-/tags/v11.1.5"><img src="https://img.shields.io/badge/based%20on-QEMU%2011.1.5-lightgrey.svg" alt="Based on QEMU 11.1.5"></a>
 </p>
 
 ---
 
 **QuantaVirt QEMU** is the device model and emulator that
 [QuantaVirt](https://github.com/dyber-pqc/QuantaVirt) runs virtual machines
-with. It is [QEMU](https://www.qemu.org) 11.1.4 plus a small set of
+with. It is [QEMU](https://www.qemu.org) 11.1.5 plus a small set of
 patches that make every network channel QEMU opens (live migration, VNC,
 NBD disk export, chardev sockets) **post-quantum, verifiably**, and a
 hardened build that contains only what QuantaVirt uses.
